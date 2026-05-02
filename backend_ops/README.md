@@ -40,11 +40,56 @@ backend_ops/
 
 ## Local run
 
+### Option A — bare uvicorn
+
 ```bash
 pip install -r backend_ops/requirements.txt
 uvicorn backend_ops.app.main:app --port 8002
 curl http://localhost:8002/ops/health
 ```
+
+### Option B — Docker Compose (M1.8)
+
+The repo's `docker-compose.yml` adds two **additive** services next to
+the existing B5 stack: `postgres` (PostgreSQL 16-alpine, port 5432) and
+`operations_api` (this FastAPI app, port 8002). The B5 services
+(`backend` on 8001, `frontend` on 3000, `bundles/` mounted read-only)
+are unchanged.
+
+```bash
+# Bring up just the Operations API + its Postgres (leaves B5 alone):
+docker compose up --build postgres operations_api
+
+# Or bring up everything together:
+docker compose up --build
+
+# Smoke-test:
+curl http://localhost:8002/ops/health
+# => {"service":"operations_api","status":"ok","database":"configured","version":"0.1.0"}
+```
+
+**Important caveats for M1.8:**
+
+- **Migrations are NOT auto-run** at container startup. Apply them
+  explicitly when needed:
+
+  ```bash
+  OPS_DATABASE_URL='postgresql+psycopg://control_tower:control_tower@localhost:5432/control_tower' \
+    alembic -c backend_ops/alembic.ini upgrade head
+  ```
+- **The seed is NOT auto-run** at container startup. Run it explicitly:
+
+  ```bash
+  OPS_DATABASE_URL='postgresql+psycopg://control_tower:control_tower@localhost:5432/control_tower' \
+    python3 -m backend_ops.scripts.seed_demo
+  ```
+- The `health` endpoint reports `"database": "configured"` whenever the
+  env var is set; it does not actually open a DB connection. The first
+  real DB-touching test arrives in **M1.9** (live migration rebuild +
+  seed-runs-clean check).
+- The Postgres data lives in the named volume `control_tower_pgdata`.
+  `docker compose down` keeps the data; `docker compose down -v` wipes
+  it.
 
 Expected response:
 

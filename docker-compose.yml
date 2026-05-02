@@ -62,3 +62,48 @@ services:
       backend:
         condition: service_healthy
     restart: unless-stopped
+
+  # --- M1.8 additive: Operations API (Path P / write-enabled) -------
+  #
+  # Independent of the B5 stack above. Runs on port 8002 so it does
+  # not collide with the B5 BFF (8001) or frontend (3000). Migrations
+  # are NOT auto-run (M1.9 will add a live-DB rebuild test); seed is
+  # NOT auto-run (operator runs `python3 -m backend_ops.scripts.seed_demo`
+  # explicitly).
+  postgres:
+    image: postgres:16-alpine
+    container_name: control-tower-postgres
+    environment:
+      POSTGRES_DB: control_tower
+      POSTGRES_USER: control_tower
+      POSTGRES_PASSWORD: control_tower
+    ports:
+      - "5432:5432"
+    volumes:
+      - control_tower_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U control_tower -d control_tower"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  operations_api:
+    build:
+      context: .
+      dockerfile: backend_ops/Dockerfile
+    image: control-tower-operations-api:local
+    container_name: control-tower-operations-api
+    environment:
+      OPS_API_ENV: local
+      # Service name `postgres` resolves on the default compose network.
+      OPS_DATABASE_URL: postgresql+psycopg://control_tower:control_tower@postgres:5432/control_tower
+    ports:
+      - "8002:8002"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  control_tower_pgdata:
