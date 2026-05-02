@@ -1,0 +1,23 @@
+# backend_ops/ Operations API dependencies (M1.2).
+#
+# Per ADR-003 (DB layer strategy):
+#   - SQLAlchemy 2.0 typed declarative
+#   - Alembic migrations
+#   - separate Pydantic v2 schemas
+#
+# SQLAlchemy / Alembic / psycopg are pinned now even though M1.1 only
+# ships GET /ops/health, so M1.4 (Alembic scaffold) and M1.6 (initial
+# ops tables) do not need a follow-up dependency PR.
+#
+# Per-service requirements file is intentional in v0.1; a top-level
+# pyproject.toml is deferred (see CODE_RECON_REPORT.md §10 R2 and
+# ADR-003 consequences).
+
+fastapi>=0.115,<1
+uvicorn[standard]>=0.30,<1
+pydantic>=2.10,<3
+sqlalchemy>=2,<3
+alembic>=1.13,<2
+psycopg[binary]>=3,<4
+pytest>=8,<9
+httpx>=0.27,<1
