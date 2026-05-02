@@ -1,8 +1,8 @@
 """Alembic environment for the Operations API.
 
-M1.4 scaffold: no application metadata yet. `target_metadata` is None
-until M1.5 (identity tables) and M1.6 (initial ops tables) wire up
-SQLAlchemy `Base.metadata`.
+M1.5/M1.6: `target_metadata` is wired to `Base.metadata` so `alembic
+revision --autogenerate` and `alembic check` see the full schema. The
+import of `backend_ops.app.models` is what populates the registry.
 
 Database URL handling:
 - Read from `OPS_DATABASE_URL` at run time.
@@ -20,15 +20,18 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import engine_from_config, pool
 
+# Importing the models package registers every model on Base.metadata.
+# Adding a new model module in a later milestone requires re-exporting
+# it from `backend_ops/app/models/__init__.py`.
+from backend_ops.app import models as _models  # noqa: F401  (side-effect import)
+from backend_ops.app.db.base import Base
+
 config = context.config
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-# M1.5/M1.6 will replace this with `Base.metadata` once the SQLAlchemy
-# Base lives under backend_ops/.../models/. Until then autogenerate
-# would have nothing to compare against — that is intentional.
-target_metadata = None
+target_metadata = Base.metadata
 
 OPS_DATABASE_URL_ENV = "OPS_DATABASE_URL"
 

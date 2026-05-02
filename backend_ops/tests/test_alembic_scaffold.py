@@ -78,19 +78,24 @@ def test_alembic_env_and_template_exist() -> None:
     assert SCRIPT_TEMPLATE.is_file(), f"missing {SCRIPT_TEMPLATE}"
 
 
-def test_alembic_env_reads_ops_database_url_and_target_metadata_is_none() -> None:
+def test_alembic_env_reads_ops_database_url_and_wires_base_metadata() -> None:
     source = ENV_PY.read_text(encoding="utf-8")
     assert "OPS_DATABASE_URL" in source, (
         "env.py must read OPS_DATABASE_URL from the environment"
     )
-    # M1.4: no SQLAlchemy metadata wired yet.
-    assert re.search(r"^target_metadata\s*=\s*None\b", source, flags=re.MULTILINE), (
-        "M1.4 baseline expects `target_metadata = None`; M1.5/M1.6 will "
-        "wire Base.metadata."
+    # From M1.5/M1.6 onward the env wires Base.metadata so autogenerate
+    # works against the model registry.
+    assert re.search(
+        r"^target_metadata\s*=\s*Base\.metadata\b",
+        source,
+        flags=re.MULTILINE,
+    ), (
+        "M1.5/M1.6 expects `target_metadata = Base.metadata`; the import "
+        "of `backend_ops.app.models` populates the registry."
     )
 
 
-def test_versions_directory_exists_and_only_baseline_is_present() -> None:
+def test_versions_directory_contains_expected_revisions() -> None:
     assert VERSIONS_DIR.is_dir(), f"missing {VERSIONS_DIR}"
     assert BASELINE_PY.is_file(), f"missing {BASELINE_PY}"
 
@@ -98,10 +103,13 @@ def test_versions_directory_exists_and_only_baseline_is_present() -> None:
         p.name for p in VERSIONS_DIR.iterdir()
         if p.is_file() and p.suffix == ".py" and not p.name.startswith("_")
     )
-    assert revisions == ["0001_baseline.py"], (
-        f"expected only the baseline revision in this slice, found: "
-        f"{revisions}"
-    )
+    # M1.4 baseline + M1.5 identity + M1.6 initial ops. Adding a new
+    # revision in a later milestone must update this list explicitly.
+    assert revisions == [
+        "0001_baseline.py",
+        "0002_identity_tables.py",
+        "0003_initial_ops_tables.py",
+    ], f"unexpected revisions on disk: {revisions}"
 
 
 def test_baseline_revision_module_loads_and_has_expected_metadata() -> None:

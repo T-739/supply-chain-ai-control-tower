@@ -1,0 +1,272 @@
+"""M1.5 / M1.6 Alembic revision tests.
+
+Verifies the revision chain (0001 -> 0002 -> 0003), that each new
+revision creates only the tables allowed for its slice, and that no
+forbidden future tables are referenced. Uses Alembic's ScriptDirectory
+API so a live DB is not required.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import re
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+BACKEND_OPS_ROOT = Path(__file__).resolve().parent.parent
+ALEMBIC_INI = BACKEND_OPS_ROOT / "alembic.ini"
+VERSIONS_DIR = BACKEND_OPS_ROOT / "alembic" / "versions"
+
+REV_BASELINE = "0001_baseline"
+REV_IDENTITY = "0002_identity_tables"
+REV_OPS = "0003_initial_ops_tables"
+
+IDENTITY_TABLES = {"organizations", "roles", "users"}
+OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
+
+FORBIDDEN_FUTURE_TABLES = {
+    "recommendations",
+    "policy_decisions",
+    "action_attempts",
+    "observed_outcomes",
+    "evidence_exports",
+    "prompt_versions",
+    "llm_call_logs",
+    "supply_networks",
+    "suppliers",
+    "warehouses",
+    "carriers",
+    "customer_zones",
+    "inventory",
+    "cost_policies",
+    "sla_policies",
+}
+
+
+def _script_dir() -> ScriptDirectory:
+    return ScriptDirectory.from_config(Config(str(ALEMBIC_INI)))
+
+
+def _load_revision_module(file_name: str) -> ModuleType:
+    path = VERSIONS_DIR / file_name
+    spec = importlib.util.spec_from_file_location(
+        f"backend_ops_alembic_{path.stem}", path
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _executable_section(file_name: str) -> str:
+    """Return the source of a revision file with comments and the
+    module docstring stripped, so structural checks do not match
+    explanatory prose."""
+    source = (VERSIONS_DIR / file_name).read_text(encoding="utf-8")
+    no_comments = "\n".join(
+        line for line in source.splitlines() if not line.lstrip().startswith("#")
+    )
+    return re.sub(r'^\s*""".*?"""', "", no_comments, count=1, flags=re.DOTALL)
+
+
+# ---------------------------------------------------------------------------
+# Chain
+# ---------------------------------------------------------------------------
+
+
+def test_alembic_heads_reports_initial_ops_as_head() -> None:
+    # ScriptDirectory.get_heads() returns a list, not a tuple.
+    heads = list(_script_dir().get_heads())
+    assert heads == [REV_OPS], f"unexpected heads: {heads}"
+
+
+def test_revision_chain_is_baseline_to_identity_to_ops() -> None:
+    script = _script_dir()
+    chain_top_down = [rev.revision for rev in script.walk_revisions()]
+    # walk_revisions yields newest -> oldest by default.
+    assert chain_top_down == [REV_OPS, REV_IDENTITY, REV_BASELINE]
+
+
+def test_each_revisions_down_revision_pointer_is_correct() -> None:
+    script = _script_dir()
+    rev_baseline = script.get_revision(REV_BASELINE)
+    rev_identity = script.get_revision(REV_IDENTITY)
+    rev_ops = script.get_revision(REV_OPS)
+
+    assert rev_baseline is not None and rev_baseline.down_revision is None
+    assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
+    assert rev_ops is not None and rev_ops.down_revision == REV_IDENTITY
+
+
+# ---------------------------------------------------------------------------
+# Per-revision table content
+# ---------------------------------------------------------------------------
+
+
+def test_baseline_remains_empty() -> None:
+    body = _executable_section("0001_baseline.py")
+    for token in (
+        "create_table",
+        "drop_table",
+        "add_column",
+        "execute(",
+        "create_index",
+    ):
+        assert token not in body, (
+            f"baseline must stay empty but references {token!r}"
+        )
+
+
+def test_0002_creates_only_identity_tables() -> None:
+    body = _executable_section("0002_identity_tables.py")
+    created = set(re.findall(r'create_table\(\s*"([^"]+)"', body))
+    assert created == IDENTITY_TABLES, (
+        f"0002 must create only identity tables; created {created}"
+    )
+    # And must not touch the ops set.
+    for ops in OPS_TABLES:
+        assert ops not in created
+    # Module loads cleanly and exposes the metadata constants.
+    module = _load_revision_module("0002_identity_tables.py")
+    assert module.revision == REV_IDENTITY
+    assert module.down_revision == REV_BASELINE
+    assert callable(module.upgrade) and callable(module.downgrade)
+
+
+def test_0003_creates_only_initial_ops_tables() -> None:
+    body = _executable_section("0003_initial_ops_tables.py")
+    created = set(re.findall(r'create_table\(\s*"([^"]+)"', body))
+    assert created == OPS_TABLES, (
+        f"0003 must create only initial ops tables; created {created}"
+    )
+    for ident in IDENTITY_TABLES:
+        assert ident not in created
+    module = _load_revision_module("0003_initial_ops_tables.py")
+    assert module.revision == REV_OPS
+    assert module.down_revision == REV_IDENTITY
+    assert callable(module.upgrade) and callable(module.downgrade)
+
+
+@pytest.mark.parametrize(
+    "revision_file",
+    ["0002_identity_tables.py", "0003_initial_ops_tables.py"],
+)
+@pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
+def test_revisions_do_not_mention_future_tables(
+    revision_file: str, forbidden: str
+) -> None:
+    body = _executable_section(revision_file)
+    assert forbidden not in body, (
+        f"{revision_file} references future table {forbidden!r}; "
+        "that table belongs in a later milestone."
+    )
+
+
+def test_0003_downgrade_drops_all_four_initial_ops_tables() -> None:
+    body = _executable_section("0003_initial_ops_tables.py")
+    dropped = set(re.findall(r'drop_table\(\s*"([^"]+)"', body))
+    assert OPS_TABLES <= dropped, (
+        f"0003 downgrade must drop all four ops tables; dropped {dropped}"
+    )
+
+
+def test_0002_downgrade_drops_all_three_identity_tables() -> None:
+    body = _executable_section("0002_identity_tables.py")
+    dropped = set(re.findall(r'drop_table\(\s*"([^"]+)"', body))
+    assert IDENTITY_TABLES <= dropped, (
+        f"0002 downgrade must drop all three identity tables; dropped "
+        f"{dropped}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# Append-only invariants (no CASCADE) + is_active server default
+# ---------------------------------------------------------------------------
+
+
+def test_0003_does_not_cascade_delete_from_incidents() -> None:
+    body = _executable_section("0003_initial_ops_tables.py")
+    # No FK in 0003 may use ON DELETE CASCADE — every child of the
+    # incidents table is append-only operational evidence.
+    assert 'ondelete="CASCADE"' not in body and "ondelete='CASCADE'" not in body, (
+        "0003 must not contain ondelete=CASCADE; events / audit_logs / "
+        "human_decisions must use ON DELETE RESTRICT to protect "
+        "operational evidence."
+    )
+
+
+@pytest.mark.parametrize(
+    "fk_constraint_name",
+    [
+        "fk_events_incident_id",
+        "fk_audit_logs_incident_id",
+        "fk_human_decisions_incident_id",
+    ],
+)
+def test_0003_incident_child_fk_uses_restrict(fk_constraint_name: str) -> None:
+    body = _executable_section("0003_initial_ops_tables.py")
+    # Each named FK constraint must appear in a ForeignKeyConstraint(...)
+    # block whose ondelete is RESTRICT. The block is the smallest
+    # parenthesized region containing the constraint name.
+    pattern = re.compile(
+        r"ForeignKeyConstraint\([^)]*name=\""
+        + re.escape(fk_constraint_name)
+        + r"\"[^)]*\)",
+        re.DOTALL,
+    )
+    matches = pattern.findall(body)
+    assert matches, (
+        f"could not locate ForeignKeyConstraint named {fk_constraint_name!r} "
+        "in 0003_initial_ops_tables.py"
+    )
+    for block in matches:
+        assert 'ondelete="RESTRICT"' in block or "ondelete='RESTRICT'" in block, (
+            f"{fk_constraint_name} must use ondelete=RESTRICT; saw block:\n"
+            f"{block}"
+        )
+
+
+def _extract_balanced_call_after(source: str, start_idx: int) -> str:
+    """Return the substring from `start_idx` through the matching close
+    paren of the first `(` at or after `start_idx`. Naive but correct
+    for our well-formed migration source."""
+    paren = source.find("(", start_idx)
+    assert paren != -1, "no opening paren found after start_idx"
+    depth = 0
+    for cursor in range(paren, len(source)):
+        ch = source[cursor]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return source[start_idx : cursor + 1]
+    raise AssertionError("unbalanced parentheses")
+
+
+def test_0002_users_is_active_has_server_default_true() -> None:
+    body = _executable_section("0002_identity_tables.py")
+    # Tolerate multi-line `sa.Column(\n  "is_active", ...)` formatting.
+    match = re.search(r'sa\.Column\(\s*"is_active"', body)
+    assert match, (
+        "could not locate the is_active sa.Column() block in "
+        "0002_identity_tables.py"
+    )
+    block = _extract_balanced_call_after(body, match.start())
+    assert "server_default" in block, (
+        "0002 must add a server_default for users.is_active so DB-side "
+        "inserts that omit the column still mark the user active. Saw "
+        f"block:\n{block}"
+    )
+    assert (
+        'sa.text("true")' in block
+        or "sa.text('true')" in block
+        or "sa.true()" in block
+    ), (
+        "0002 users.is_active server_default should render as TRUE; "
+        f"saw block:\n{block}"
+    )
