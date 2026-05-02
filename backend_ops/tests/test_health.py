@@ -1,32 +1,59 @@
-"""Smoke + boundary tests for the M1.1 health route.
+"""Smoke + boundary tests for the health route.
 
-These tests assert the deterministic shape of GET /ops/health and the
-structural rule that backend_ops exposes no write routes in this slice.
-The companion B5 GET-only route scan
+Asserts the deterministic shape of GET /ops/health and the structural
+rule that backend_ops exposes no write routes in this slice. The
+companion B5 GET-only route scan
 (`backend/tests/test_route_scan_get_only.py`) must keep passing
 unchanged.
 """
 
 from __future__ import annotations
 
+import pytest
 from fastapi.testclient import TestClient
 from starlette.routing import Route
 
 from backend_ops.app.main import app
+from backend_ops.app.core.settings import (
+    DATABASE_STATUS_CONFIGURED,
+    DATABASE_STATUS_NOT_CONFIGURED,
+    OPS_DATABASE_URL_ENV,
+)
 
 _FORBIDDEN_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def test_health_returns_ok_payload() -> None:
-    client = TestClient(app)
+@pytest.fixture()
+def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    # Make the test deterministic regardless of the developer's shell:
+    # default to "no DB configured" unless a specific test sets it.
+    monkeypatch.delenv(OPS_DATABASE_URL_ENV, raising=False)
+    return TestClient(app)
+
+
+def test_health_returns_ok_payload_when_db_unset(client: TestClient) -> None:
     response = client.get("/ops/health")
 
     assert response.status_code == 200
     payload = response.json()
     assert payload["service"] == "operations_api"
     assert payload["status"] == "ok"
-    assert payload["database"] == "not_configured"
+    assert payload["database"] == DATABASE_STATUS_NOT_CONFIGURED
     assert payload["version"] == "0.1.0"
+
+
+def test_health_reports_configured_when_db_url_set(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        OPS_DATABASE_URL_ENV,
+        "postgresql+psycopg://u:p@localhost:5432/db",
+    )
+    client = TestClient(app)
+    response = client.get("/ops/health")
+
+    assert response.status_code == 200
+    assert response.json()["database"] == DATABASE_STATUS_CONFIGURED
 
 
 def test_no_write_routes_registered_yet() -> None:
@@ -38,7 +65,7 @@ def test_no_write_routes_registered_yet() -> None:
                     observed.append((route.path, method))
 
     assert not observed, (
-        "M1.1/M1.2 must not register any POST/PUT/PATCH/DELETE route on "
+        "M1.3/M1.4 must not register any POST/PUT/PATCH/DELETE route on "
         f"backend_ops; saw: {observed}"
     )
 

@@ -1,17 +1,28 @@
-"""Operations API configuration.
+"""Operations API constants + response models for /ops/health.
 
-M1.1/M1.2 scope: only the values needed to identify the service in the
-health response. No environment variables, no database URL, no secrets.
-M1.3 introduces real settings (Postgres URL, env loading) per ADR-003.
+Runtime settings (DB URL, env label) live in `settings.py`. This module
+holds only static service identity used in the health response.
 """
 
 from __future__ import annotations
 
 from pydantic import BaseModel
 
+from backend_ops.app.core.settings import (
+    DATABASE_STATUS_CONFIGURED,  # re-exported for convenience
+    DATABASE_STATUS_NOT_CONFIGURED,
+)
+
 SERVICE_NAME = "operations_api"
 SERVICE_VERSION = "0.1.0"
-DATABASE_STATUS_NOT_CONFIGURED = "not_configured"
+
+__all__ = [
+    "SERVICE_NAME",
+    "SERVICE_VERSION",
+    "DATABASE_STATUS_CONFIGURED",
+    "DATABASE_STATUS_NOT_CONFIGURED",
+    "HealthInfo",
+]
 
 
 class HealthInfo(BaseModel):
