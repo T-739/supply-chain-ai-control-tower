@@ -25,11 +25,15 @@ ALLOWED_TABLES = {
     "events",
     "audit_logs",
     "human_decisions",
-}
-
-FORBIDDEN_FUTURE_TABLES = {
+    # Recommendations (M3.2)
     "recommendations",
     "policy_decisions",
+}
+
+# After M3.2 the M3 tables (`recommendations`, `policy_decisions`) are
+# legitimately registered on `Base.metadata`; they are removed from
+# this set. The remaining entries below are still future-only.
+FORBIDDEN_FUTURE_TABLES = {
     "action_attempts",
     "observed_outcomes",
     "evidence_exports",

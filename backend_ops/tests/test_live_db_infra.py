@@ -161,15 +161,15 @@ def test_live_alembic_downgrade_upgrade_rebuild(live_clean_db: str) -> None:
     assert down.returncode == 0
     assert up.returncode == 0
 
-    # After upgrade head, the alembic_version row exists and reports the
-    # M1.6 head revision. This catches accidental head drift.
+    # After upgrade head, the alembic_version row exists and reports
+    # the current head revision. This catches accidental head drift.
     url = os.environ[OPS_DATABASE_URL_ENV]
     with session_scope(url) as session:
         version = session.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0004_audit_logs_append_only", (
-        "expected head 0004_audit_logs_append_only; "
+    assert version == "0005_recommendations", (
+        "expected head 0005_recommendations; "
         f"saw {version!r}"
     )
 

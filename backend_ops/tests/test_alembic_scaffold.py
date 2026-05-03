@@ -104,13 +104,15 @@ def test_versions_directory_contains_expected_revisions() -> None:
         if p.is_file() and p.suffix == ".py" and not p.name.startswith("_")
     )
     # M1.4 baseline + M1.5 identity + M1.6 initial ops + M2.10 audit
-    # append-only trigger. Adding a new revision in a later milestone
-    # must update this list explicitly.
+    # append-only trigger + M3.2 recommendations / policy_decisions.
+    # Adding a new revision in a later milestone must update this list
+    # explicitly.
     assert revisions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
         "0003_initial_ops_tables.py",
         "0004_audit_logs_append_only.py",
+        "0005_recommendations.py",
     ], f"unexpected revisions on disk: {revisions}"
 
 

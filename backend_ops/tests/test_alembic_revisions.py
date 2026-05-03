@@ -1,9 +1,9 @@
-"""M1.5 / M1.6 Alembic revision tests.
+"""M1.5 / M1.6 / M2.10 / M3.2 Alembic revision tests.
 
-Verifies the revision chain (0001 -> 0002 -> 0003), that each new
-revision creates only the tables allowed for its slice, and that no
-forbidden future tables are referenced. Uses Alembic's ScriptDirectory
-API so a live DB is not required.
+Verifies the revision chain (0001 -> 0002 -> 0003 -> 0004 -> 0005),
+that each new revision creates only the tables allowed for its slice,
+and that no forbidden future tables are referenced. Uses Alembic's
+ScriptDirectory API so a live DB is not required.
 """
 
 from __future__ import annotations
@@ -25,13 +25,16 @@ REV_BASELINE = "0001_baseline"
 REV_IDENTITY = "0002_identity_tables"
 REV_OPS = "0003_initial_ops_tables"
 REV_AUDIT_TRIGGER = "0004_audit_logs_append_only"
+REV_RECOMMENDATIONS = "0005_recommendations"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
+RECOMMENDATION_TABLES = {"recommendations", "policy_decisions"}
 
+# After M3.2 the M3 tables (`recommendations`, `policy_decisions`) are
+# legitimately created by 0005; they are no longer "future". The
+# remaining entries below are still future-only.
 FORBIDDEN_FUTURE_TABLES = {
-    "recommendations",
-    "policy_decisions",
     "action_attempts",
     "observed_outcomes",
     "evidence_exports",
@@ -87,10 +90,11 @@ def _executable_section(file_name: str) -> str:
 ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
 
 
-def test_alembic_heads_reports_audit_trigger_as_head() -> None:
-    # ScriptDirectory.get_heads() returns a list, not a tuple.
+def test_alembic_heads_reports_recommendations_as_head() -> None:
+    # ScriptDirectory.get_heads() returns a list, not a tuple. After
+    # M3.2 the head is `0005_recommendations`.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_AUDIT_TRIGGER], f"unexpected heads: {heads}"
+    assert heads == [REV_RECOMMENDATIONS], f"unexpected heads: {heads}"
 
 
 def test_every_revision_id_fits_alembic_version_num() -> None:
@@ -110,11 +114,12 @@ def test_every_revision_id_fits_alembic_version_num() -> None:
     )
 
 
-def test_revision_chain_is_baseline_to_identity_to_ops_to_audit_trigger() -> None:
+def test_revision_chain_is_linear_baseline_to_recommendations() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
     assert chain_top_down == [
+        REV_RECOMMENDATIONS,
         REV_AUDIT_TRIGGER,
         REV_OPS,
         REV_IDENTITY,
@@ -128,6 +133,7 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_identity = script.get_revision(REV_IDENTITY)
     rev_ops = script.get_revision(REV_OPS)
     rev_audit_trigger = script.get_revision(REV_AUDIT_TRIGGER)
+    rev_recommendations = script.get_revision(REV_RECOMMENDATIONS)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
@@ -135,6 +141,10 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     assert (
         rev_audit_trigger is not None
         and rev_audit_trigger.down_revision == REV_OPS
+    )
+    assert (
+        rev_recommendations is not None
+        and rev_recommendations.down_revision == REV_AUDIT_TRIGGER
     )
 
 
@@ -193,6 +203,7 @@ def test_0003_creates_only_initial_ops_tables() -> None:
         "0002_identity_tables.py",
         "0003_initial_ops_tables.py",
         "0004_audit_logs_append_only.py",
+        "0005_recommendations.py",
     ],
 )
 @pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
