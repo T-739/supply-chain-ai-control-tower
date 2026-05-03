@@ -191,8 +191,8 @@ def test_append_audit_log_rejects_empty_event_name() -> None:
     assert session.added == []
 
 
-def test_route_surface_matches_m2_6_expectation() -> None:
-    """The M2.6 product surface is exactly:
+def test_route_surface_matches_m2_7_expectation() -> None:
+    """The M2.7 product surface is exactly:
 
     - GET  /ops/health                                       (M1 health)
     - POST /ops/incidents                                    (M2.2 create incident)
@@ -200,6 +200,7 @@ def test_route_surface_matches_m2_6_expectation() -> None:
     - GET  /ops/incidents/{incident_id}                      (M2.4 incident detail)
     - POST /ops/incidents/{incident_id}/events               (M2.5 append event)
     - POST /ops/incidents/{incident_id}/status-transition    (M2.6 status transition)
+    - POST /ops/incidents/{incident_id}/human-decision       (M2.7 sign decision)
 
     FastAPI's built-in `/docs`, `/redoc`, `/openapi.json`, and
     `/docs/oauth2-redirect` routes are filtered out — they are framework
@@ -228,9 +229,10 @@ def test_route_surface_matches_m2_6_expectation() -> None:
         ("/ops/incidents/{incident_id}", "GET"),
         ("/ops/incidents/{incident_id}/events", "POST"),
         ("/ops/incidents/{incident_id}/status-transition", "POST"),
+        ("/ops/incidents/{incident_id}/human-decision", "POST"),
     }
     assert paths_methods == expected, (
-        "M2.6 product route surface must be exactly "
+        "M2.7 product route surface must be exactly "
         f"{sorted(expected)}; saw: {sorted(paths_methods)}"
     )
 

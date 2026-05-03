@@ -23,6 +23,7 @@ import uuid
 INCIDENT_ID_PREFIX = "inc"
 EVENT_ID_PREFIX = "evt"
 AUDIT_LOG_ID_PREFIX = "aud"
+HUMAN_DECISION_ID_PREFIX = "hdec"
 
 
 def generate_id(prefix: str) -> str:
@@ -41,3 +42,7 @@ def generate_event_id() -> str:
 
 def generate_audit_log_id() -> str:
     return generate_id(AUDIT_LOG_ID_PREFIX)
+
+
+def generate_human_decision_id() -> str:
+    return generate_id(HUMAN_DECISION_ID_PREFIX)

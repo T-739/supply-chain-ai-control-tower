@@ -210,3 +210,31 @@ class IncidentStatusTransitionResponse(BaseModel):
 
     incident: IncidentRead
     audit_log_id: str
+
+
+class HumanDecisionCreateRequest(_WriteModel):
+    """Body for `POST /ops/incidents/{incident_id}/human-decision`
+    (M2.7).
+
+    Demo identity (the signing user) comes from the
+    `X-Demo-User-Email` header — see `api/dependencies.resolve_demo_user`.
+    Per RFC §6.4 service-layer rules, REJECT and OVERRIDE require a
+    non-empty `rationale`; APPROVE and REQUEST_MORE_INFO may omit it.
+    The service raises `ConflictError` (-> 409) if the rule is
+    violated. Schema-level Literal types catch invalid
+    `decision_type` / `selected_action_type` with 422.
+    """
+
+    id: str | None = None
+    decision_type: HumanDecisionType
+    selected_action_type: SelectedActionType | None = None
+    rationale: str | None = None
+
+
+class HumanDecisionCreateResponse(BaseModel):
+    """Response body for the human-decision endpoint."""
+
+    model_config = ConfigDict(frozen=True)
+
+    human_decision: HumanDecisionRead
+    audit_log_id: str

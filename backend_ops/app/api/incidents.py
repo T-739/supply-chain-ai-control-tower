@@ -1,6 +1,6 @@
 """Operations API incident routes.
 
-Surface as of M2.6:
+Surface as of M2.7:
 - `POST /ops/incidents`                                    — create incident (+ optional
                                                               initial event, + audit
                                                               row(s)). M2.2.
@@ -11,6 +11,10 @@ Surface as of M2.6:
 - `POST /ops/incidents/{incident_id}/status-transition`    — transition status; bumps
                                                               `updated_at` and appends
                                                               one audit row. M2.6.
+- `POST /ops/incidents/{incident_id}/human-decision`       — append one human-signed
+                                                              decision + audit row.
+                                                              Requires `X-Demo-User-Email`
+                                                              header. M2.7.
 
 Routes stay thin — they generate IDs, call services, and translate
 ORM rows into Pydantic response schemas. All business logic lives
@@ -18,10 +22,11 @@ in the service layer; the FastAPI dependency
 (`backend_ops.app.db.dependencies.get_db_session`) owns transaction
 boundaries (commit on success, rollback on exception, close).
 
-Per ADR-005, demo identity (`X-Demo-User-Email` → seeded user) is
-M2.7 work; until then audit rows record `actor_type="SYSTEM"`,
-`actor_id=None`. M2.7 will resolve a real user and populate
-`actor_id`.
+Per ADR-005, demo identity (`X-Demo-User-Email` → seeded user)
+is resolved for the human-decision signing path. Earlier write paths
+that do not yet require an operator identity still record
+`actor_type="SYSTEM"`, `actor_id=None` until they are explicitly
+wired to demo identity in a later slice.
 """
 
 from __future__ import annotations
@@ -29,12 +34,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
+from backend_ops.app.api.dependencies import resolve_demo_user
 from backend_ops.app.core import ids
 from backend_ops.app.db.dependencies import get_db_session
+from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.operations import (
     EventAppendRequest,
     EventAppendResponse,
     EventRead,
+    HumanDecisionCreateRequest,
+    HumanDecisionCreateResponse,
+    HumanDecisionRead,
     IncidentCreateRequest,
     IncidentCreateResponse,
     IncidentDetailResponse,
@@ -45,6 +55,7 @@ from backend_ops.app.schemas.operations import (
     IncidentStatusTransitionResponse,
 )
 from backend_ops.app.services import events as events_service
+from backend_ops.app.services import human_decisions as human_decisions_service
 from backend_ops.app.services import incidents as incidents_service
 
 router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
@@ -166,6 +177,47 @@ def append_event(
     return EventAppendResponse(
         event=EventRead.model_validate(appended.event),
         audit_log_id=appended.audit_log.id,
+    )
+
+
+@router.post(
+    "/{incident_id}/human-decision",
+    response_model=HumanDecisionCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def sign_human_decision(
+    incident_id: str,
+    request: HumanDecisionCreateRequest,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+) -> HumanDecisionCreateResponse:
+    """Append one human-signed decision and the audit row that records it.
+
+    Demo identity is resolved from the `X-Demo-User-Email` header
+    (ADR-005); missing / unknown / inactive users get 401. The
+    service enforces RFC §6.4: REJECT and OVERRIDE require
+    non-empty `rationale`, otherwise the request fails with 409
+    via the `ConflictError` handler. Invalid `decision_type` /
+    `selected_action_type` values fail at the schema layer with 422.
+    Missing incident -> 404. Prior decisions on the same incident
+    are immutable; a new sign appends a new row.
+    """
+    human_decision_id = request.id or ids.generate_human_decision_id()
+    audit_log_id = ids.generate_audit_log_id()
+
+    signed = human_decisions_service.sign_decision(
+        session,
+        incident_id=incident_id,
+        user=user,
+        decision_type=request.decision_type,
+        selected_action_type=request.selected_action_type,
+        rationale=request.rationale,
+        human_decision_id=human_decision_id,
+        audit_log_id=audit_log_id,
+    )
+    return HumanDecisionCreateResponse(
+        human_decision=HumanDecisionRead.model_validate(signed.human_decision),
+        audit_log_id=signed.audit_log.id,
     )
 
 

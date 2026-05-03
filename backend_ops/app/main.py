@@ -11,16 +11,18 @@ Local run (after `pip install -r backend_ops/requirements.txt`):
 
     uvicorn backend_ops.app.main:app --port 8002
 
-Surface as of M2.6:
+Surface as of M2.7:
 - `GET  /ops/health`                                          (M1)
 - `POST /ops/incidents`                                       (M2.2 — create + optional initial event)
 - `GET  /ops/incidents`                                       (M2.3 — queue list with filters)
 - `GET  /ops/incidents/{incident_id}`                         (M2.4 — incident detail + events)
 - `POST /ops/incidents/{incident_id}/events`                  (M2.5 — append one event + audit row)
 - `POST /ops/incidents/{incident_id}/status-transition`       (M2.6 — status transition + audit row)
+- `POST /ops/incidents/{incident_id}/human-decision`          (M2.7 — sign decision + audit row;
+                                                                requires X-Demo-User-Email)
 
-Human-decision, audit timeline, and recommendation routes are
-deferred to M2.7+ slices.
+Audit timeline and recommendation routes are deferred to M2.8+
+slices.
 """
 
 from __future__ import annotations
@@ -39,10 +41,11 @@ def create_app() -> FastAPI:
         version=SERVICE_VERSION,
         description=(
             "Path P / write-enabled Operations API. "
-            "M2.6 surface: GET /ops/health, POST /ops/incidents, "
+            "M2.7 surface: GET /ops/health, POST /ops/incidents, "
             "GET /ops/incidents, GET /ops/incidents/{incident_id}, "
             "POST /ops/incidents/{incident_id}/events, "
-            "POST /ops/incidents/{incident_id}/status-transition."
+            "POST /ops/incidents/{incident_id}/status-transition, "
+            "POST /ops/incidents/{incident_id}/human-decision."
         ),
     )
     fastapi_app.include_router(health_router)
