@@ -65,6 +65,40 @@ from backend_ops.app.schemas.recommendation_kernel import (
 RiskLevel = Literal["LOW", "MEDIUM", "HIGH"]
 StockoutAction = Literal["EXPEDITE", "TRANSFER", "COMPENSATE", "NO_ACTION"]
 
+# Stable, short, human-readable summaries paired 1:1 with the
+# rationale codes. Recorded into
+# `operations_output_json.rationale_summary` so a downstream reader
+# (M4 Operator Console, audit reviewers) can show a one-line "why"
+# without re-deriving it from `rationale_code`. Strings are
+# deliberately short and closed-vocabulary — no chain-of-thought, no
+# LLM-generated text (per `M3_TRUTH_RECOMMENDATION_CONTRACT.md` §3 /
+# §10). Lives next to the kernel because it is the only producer.
+
+_STOCKOUT_RATIONALE_SUMMARIES: dict[str, str] = {
+    STOCKOUT_RATIONALE_NO_STOCKOUT: (
+        "No stockout units; recommended NO_ACTION."
+    ),
+    STOCKOUT_RATIONALE_TRANSFER_FEASIBLE: (
+        "Transfer from alternate warehouse is feasible within SLA."
+    ),
+    STOCKOUT_RATIONALE_EXPEDITE_FEASIBLE: (
+        "Expedited replenishment is feasible within SLA."
+    ),
+    STOCKOUT_RATIONALE_LOWER_COST_TRANSFER: (
+        "Both transfer and expedite feasible; transfer cheaper."
+    ),
+    STOCKOUT_RATIONALE_LOWER_COST_EXPEDITE: (
+        "Both transfer and expedite feasible; expedite cheaper."
+    ),
+    STOCKOUT_RATIONALE_COMPENSATE_FALLBACK: (
+        "No feasible transfer or expedite; recommended COMPENSATE."
+    ),
+    STOCKOUT_RATIONALE_NO_ACTION_FALLBACK: (
+        "No feasible action and no measurable impact; "
+        "recommended NO_ACTION."
+    ),
+}
+
 # --- Risk thresholds (single source of truth) ------------------------------
 #
 # Threshold values are constants so a future change has one obvious
@@ -293,6 +327,13 @@ def recommend_for_stockout(
         "recommended_action": action,
         "risk_level": risk,
         "rationale_code": rationale_code,
+        # Closed-vocabulary one-liner paired 1:1 with `rationale_code`
+        # — see `_STOCKOUT_RATIONALE_SUMMARIES`. Empty string only if
+        # the rationale code is absent from the closed mapping, which
+        # is locked by a kernel test.
+        "rationale_summary": _STOCKOUT_RATIONALE_SUMMARIES.get(
+            rationale_code, ""
+        ),
     }
 
     cost_output_json: dict[str, Any] = {
