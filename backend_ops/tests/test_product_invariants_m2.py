@@ -862,9 +862,12 @@ def test_invariant_11_audit_timeline_does_not_append_audit() -> None:
 
 
 _FUTURE_MILESTONE_TOKENS = {
-    # M3
-    "recommendation",
-    "policy_decision",
+    # M3 has begun (M3.1b introduces `recommendation` and
+    # `policy_decision` symbols in `schemas/recommendations.py` and
+    # `core/recommendation_constants.py`). The M3 tokens are
+    # therefore no longer "future-milestone" leaks. Routes for M3.6
+    # (`/run-recommendation`) are still guarded by
+    # `_FUTURE_ROUTE_PATH_FRAGMENTS` below until that slice lands.
     # M5
     "action_attempt",
     "observed_outcome",
