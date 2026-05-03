@@ -15,6 +15,7 @@ from backend_ops.app.models.operations import (
     HumanDecision,
     Incident,
 )
+from backend_ops.app.models.prompt_versions import PromptVersion
 from backend_ops.app.models.recommendations import (
     PolicyDecision,
     Recommendation,
@@ -31,4 +32,5 @@ __all__ = [
     "HumanDecision",
     "Recommendation",
     "PolicyDecision",
+    "PromptVersion",
 ]

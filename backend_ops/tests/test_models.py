@@ -28,16 +28,18 @@ ALLOWED_TABLES = {
     # Recommendations (M3.2)
     "recommendations",
     "policy_decisions",
+    # Prompt registry (M3.9a)
+    "prompt_versions",
 }
 
 # After M3.2 the M3 tables (`recommendations`, `policy_decisions`) are
-# legitimately registered on `Base.metadata`; they are removed from
-# this set. The remaining entries below are still future-only.
+# legitimately registered on `Base.metadata`. After M3.9a
+# `prompt_versions` is too. The remaining entries below are still
+# future-only.
 FORBIDDEN_FUTURE_TABLES = {
     "action_attempts",
     "observed_outcomes",
     "evidence_exports",
-    "prompt_versions",
     "llm_call_logs",
     "supply_networks",
     "suppliers",

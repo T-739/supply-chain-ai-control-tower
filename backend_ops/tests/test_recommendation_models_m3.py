@@ -90,6 +90,9 @@ def test_recommendations_columns_match_rfc_minimal_field_set() -> None:
         "model_version",
         "policy_version",
         "created_at",
+        # Beyond RFC §10.4 — added in M3.9a as a nullable FK to
+        # `prompt_versions.id`. M3.9b will start populating it.
+        "prompt_version_id",
     }
 
 
@@ -157,13 +160,13 @@ def test_recommendations_has_no_status_column() -> None:
     assert "recommendation_status" not in cols
 
 
-def test_recommendations_has_no_prompt_or_llm_fields() -> None:
-    # `prompt_versions` and `llm_call_logs` are M3.9 / M3.10.
+def test_recommendations_has_no_llm_call_log_field_yet() -> None:
+    # M3.9a added the nullable `prompt_version_id` FK. The
+    # `llm_call_log_id` FK is still M3.10 territory.
     cols = _column_names("recommendations")
-    for forbidden in ("prompt_version_id", "llm_call_log_id"):
-        assert forbidden not in cols, (
-            f"{forbidden!r} must not exist on recommendations in M3.2"
-        )
+    assert "llm_call_log_id" not in cols, (
+        "llm_call_log_id must not exist on recommendations until M3.10"
+    )
 
 
 def test_recommendations_has_no_action_or_execution_fields() -> None:
@@ -316,12 +319,12 @@ def test_metadata_does_not_contain_action_attempts_or_observed_outcomes() -> Non
         )
 
 
-def test_metadata_does_not_contain_prompt_versions_or_llm_call_logs() -> None:
-    for forbidden in ("prompt_versions", "llm_call_logs"):
-        assert forbidden not in Base.metadata.tables, (
-            f"M3.2 must not register {forbidden!r}; that belongs to "
-            "M3.9 / M3.10."
-        )
+def test_metadata_does_not_contain_llm_call_logs_yet() -> None:
+    # M3.9a registered `prompt_versions`; `llm_call_logs` is still
+    # M3.10 territory.
+    assert "llm_call_logs" not in Base.metadata.tables, (
+        "llm_call_logs must not be registered until M3.10."
+    )
 
 
 # --- Boundary check: model module imports ----------------------------------

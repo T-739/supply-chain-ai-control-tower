@@ -56,6 +56,9 @@ class Recommendation(Base):
     __table_args__ = (
         Index("ix_recommendations_incident_id", "incident_id"),
         Index("ix_recommendations_created_at", "created_at"),
+        Index(
+            "ix_recommendations_prompt_version_id", "prompt_version_id"
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -63,6 +66,17 @@ class Recommendation(Base):
         String(64),
         ForeignKey("incidents.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    # Beyond RFC §10.4 — nullable FK introduced in M3.9a so M3.9b
+    # can later bind each new recommendation to a `prompt_versions`
+    # row. NULL is allowed for backwards compatibility with existing
+    # M3.6 recommendation rows that pre-date the registry; the M3.6
+    # service is intentionally NOT changed in M3.9a, so every M3.9a
+    # insert continues to leave this column NULL until M3.9b lands.
+    prompt_version_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("prompt_versions.id", ondelete="RESTRICT"),
+        nullable=True,
     )
     # Immutable JSONB snapshot of the GovernanceTruth shape pinned by
     # `backend_ops.app.schemas.recommendations.GovernanceTruth`. DB-level

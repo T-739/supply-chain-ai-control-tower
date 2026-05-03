@@ -594,9 +594,10 @@ def test_no_put_patch_delete_under_ops_after_m3_7() -> None:
     assert not illegal
 
 
-def test_no_new_db_table_after_m3_7() -> None:
-    """`Base.metadata` set is the same as M3.2 — no M5 / M3.9 / M3.10
-    tables have leaked in via M3.7.
+def test_no_unexpected_db_table_after_m3_7() -> None:
+    """`Base.metadata` set must be the M3.2 set plus any
+    intentionally-added tables from later slices (M3.9a:
+    `prompt_versions`). No M5 / M3.10 leakage.
     """
     from backend_ops.app import models  # noqa: F401  registers metadata
     from backend_ops.app.db.base import Base
@@ -611,6 +612,8 @@ def test_no_new_db_table_after_m3_7() -> None:
         "human_decisions",
         "recommendations",
         "policy_decisions",
+        # M3.9a — registry metadata only, no service binding yet.
+        "prompt_versions",
     }
     assert set(Base.metadata.tables) == expected
 

@@ -168,8 +168,8 @@ def test_live_alembic_downgrade_upgrade_rebuild(live_clean_db: str) -> None:
         version = session.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0006_recommendation_guards", (
-        "expected head 0006_recommendation_guards; "
+    assert version == "0007_prompt_versions", (
+        "expected head 0007_prompt_versions; "
         f"saw {version!r}"
     )
 
