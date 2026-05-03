@@ -24,6 +24,7 @@ VERSIONS_DIR = BACKEND_OPS_ROOT / "alembic" / "versions"
 REV_BASELINE = "0001_baseline"
 REV_IDENTITY = "0002_identity_tables"
 REV_OPS = "0003_initial_ops_tables"
+REV_AUDIT_TRIGGER = "0004_audit_logs_append_only"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
@@ -78,17 +79,47 @@ def _executable_section(file_name: str) -> str:
 # ---------------------------------------------------------------------------
 
 
-def test_alembic_heads_reports_initial_ops_as_head() -> None:
+# Postgres' default `alembic_version.version_num` column is
+# VARCHAR(32). Any revision id longer than 32 characters fails
+# `alembic upgrade head` with
+# `value too long for type character varying(32)`. Locking the
+# limit here prevents the failure mode from recurring.
+ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
+
+
+def test_alembic_heads_reports_audit_trigger_as_head() -> None:
     # ScriptDirectory.get_heads() returns a list, not a tuple.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_OPS], f"unexpected heads: {heads}"
+    assert heads == [REV_AUDIT_TRIGGER], f"unexpected heads: {heads}"
 
 
-def test_revision_chain_is_baseline_to_identity_to_ops() -> None:
+def test_every_revision_id_fits_alembic_version_num() -> None:
+    """Each revision id must be <= 32 chars so it fits in
+    Postgres' default `alembic_version.version_num` column.
+    """
+    script = _script_dir()
+    too_long: list[tuple[str, int]] = []
+    for rev in script.walk_revisions():
+        if len(rev.revision) > ALEMBIC_VERSION_NUM_MAX_LENGTH:
+            too_long.append((rev.revision, len(rev.revision)))
+    assert not too_long, (
+        "revision id(s) exceed Postgres' VARCHAR(32) "
+        f"alembic_version.version_num limit: {too_long}. "
+        "`alembic upgrade head` will fail with "
+        "'value too long for type character varying(32)'."
+    )
+
+
+def test_revision_chain_is_baseline_to_identity_to_ops_to_audit_trigger() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
-    assert chain_top_down == [REV_OPS, REV_IDENTITY, REV_BASELINE]
+    assert chain_top_down == [
+        REV_AUDIT_TRIGGER,
+        REV_OPS,
+        REV_IDENTITY,
+        REV_BASELINE,
+    ]
 
 
 def test_each_revisions_down_revision_pointer_is_correct() -> None:
@@ -96,10 +127,15 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_baseline = script.get_revision(REV_BASELINE)
     rev_identity = script.get_revision(REV_IDENTITY)
     rev_ops = script.get_revision(REV_OPS)
+    rev_audit_trigger = script.get_revision(REV_AUDIT_TRIGGER)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
     assert rev_ops is not None and rev_ops.down_revision == REV_IDENTITY
+    assert (
+        rev_audit_trigger is not None
+        and rev_audit_trigger.down_revision == REV_OPS
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -153,7 +189,11 @@ def test_0003_creates_only_initial_ops_tables() -> None:
 
 @pytest.mark.parametrize(
     "revision_file",
-    ["0002_identity_tables.py", "0003_initial_ops_tables.py"],
+    [
+        "0002_identity_tables.py",
+        "0003_initial_ops_tables.py",
+        "0004_audit_logs_append_only.py",
+    ],
 )
 @pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
 def test_revisions_do_not_mention_future_tables(
@@ -246,6 +286,79 @@ def _extract_balanced_call_after(source: str, start_idx: int) -> str:
             if depth == 0:
                 return source[start_idx : cursor + 1]
     raise AssertionError("unbalanced parentheses")
+
+
+# ---------------------------------------------------------------------------
+# 0004 — audit_logs append-only trigger (M2.10)
+# ---------------------------------------------------------------------------
+
+
+def test_0004_module_loads_with_correct_pointers() -> None:
+    module = _load_revision_module("0004_audit_logs_append_only.py")
+    assert module.revision == REV_AUDIT_TRIGGER
+    assert module.down_revision == REV_OPS
+    assert callable(module.upgrade) and callable(module.downgrade)
+
+
+def test_0004_creates_no_tables_and_no_columns() -> None:
+    """The trigger revision must not touch table structure."""
+    body = _executable_section("0004_audit_logs_append_only.py")
+    for token in (
+        "create_table",
+        "drop_table",
+        "add_column",
+        "drop_column",
+        "alter_column",
+    ):
+        assert token not in body, (
+            f"0004 must not modify table structure; references {token!r}"
+        )
+
+
+def test_0004_upgrade_creates_trigger_function_and_trigger_on_audit_logs() -> None:
+    body = _executable_section("0004_audit_logs_append_only.py")
+    assert "audit_logs" in body, (
+        "0004 must reference the audit_logs table"
+    )
+    assert "BEFORE UPDATE OR DELETE" in body, (
+        "0004 must install a BEFORE UPDATE OR DELETE trigger"
+    )
+    assert "RAISE EXCEPTION" in body, (
+        "0004 must raise an exception inside the trigger function"
+    )
+    assert "CREATE OR REPLACE FUNCTION" in body, (
+        "0004 must create the trigger function"
+    )
+    assert "CREATE TRIGGER" in body, "0004 must create the trigger"
+
+
+def test_0004_downgrade_drops_trigger_and_function() -> None:
+    body = _executable_section("0004_audit_logs_append_only.py")
+    assert "DROP TRIGGER" in body, (
+        "0004 downgrade must drop the trigger"
+    )
+    assert "DROP FUNCTION" in body, (
+        "0004 downgrade must drop the trigger function"
+    )
+
+
+def test_0004_does_not_touch_human_decisions_or_future_tables() -> None:
+    """M2.10's scope is `audit_logs` only. Adding the same trigger
+    pattern to `human_decisions` is a follow-up slice — this revision
+    must not silently include it.
+    """
+    body = _executable_section("0004_audit_logs_append_only.py")
+    forbidden = (
+        "human_decisions",
+        "recommendations",
+        "policy_decisions",
+        "action_attempts",
+        "observed_outcomes",
+    )
+    for token in forbidden:
+        assert token not in body, (
+            f"0004 must not touch {token!r}; that belongs to a later slice"
+        )
 
 
 def test_0002_users_is_active_has_server_default_true() -> None:

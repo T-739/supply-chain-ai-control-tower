@@ -168,8 +168,9 @@ def test_live_alembic_downgrade_upgrade_rebuild(live_clean_db: str) -> None:
         version = session.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0003_initial_ops_tables", (
-        f"expected head 0003_initial_ops_tables; saw {version!r}"
+    assert version == "0004_audit_logs_append_only", (
+        "expected head 0004_audit_logs_append_only; "
+        f"saw {version!r}"
     )
 
 
@@ -291,3 +292,169 @@ def test_live_every_incident_has_event_and_audit(
         assert audits_by_incident.get(iid, 0) >= 1, (
             f"incident {iid} has no audit rows"
         )
+
+
+# ---------------------------------------------------------------------------
+# M2.10 — DB-level append-only enforcement on `audit_logs`.
+# ---------------------------------------------------------------------------
+#
+# Revision 0004 installs a BEFORE UPDATE OR DELETE trigger on
+# `audit_logs`. The tests below prove the trigger is present and
+# fires by attempting both an UPDATE and a DELETE against a real row.
+# Each attempted mutation must raise; SELECT must still work after a
+# rollback.
+
+
+_AUDIT_LOG_INSERT_SQL = """
+INSERT INTO audit_logs (
+    id, incident_id, actor_type, actor_id, event_name, after_json
+) VALUES (
+    :id, :incident_id, 'SYSTEM', NULL, 'm2_10.test', '{"probe": true}'::jsonb
+)
+"""
+
+_INCIDENT_INSERT_SQL = """
+INSERT INTO incidents (
+    id, organization_id, title, incident_type, severity, status
+) VALUES (
+    :id, :organization_id, 'M2.10 probe incident',
+    'stockout', 'LOW', 'OPEN'
+)
+"""
+
+_ORG_INSERT_SQL = """
+INSERT INTO organizations (id, name) VALUES (:id, :name)
+ON CONFLICT (id) DO NOTHING
+"""
+
+
+def _seed_minimal_audit_row(incident_id: str, audit_log_id: str) -> None:
+    """Insert just enough rows to exercise the audit_logs trigger.
+
+    Uses the freshly_seeded_db fixture isn't strictly necessary —
+    we only need an organization, an incident, and one audit row.
+    Using ON CONFLICT for the org keeps the helper safe against
+    re-runs even though every test resets via downgrade/upgrade.
+    """
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        session.execute(
+            text(_ORG_INSERT_SQL),
+            {"id": "org_m2_10_probe", "name": "M2.10 probe org"},
+        )
+        session.execute(
+            text(_INCIDENT_INSERT_SQL),
+            {"id": incident_id, "organization_id": "org_m2_10_probe"},
+        )
+        session.execute(
+            text(_AUDIT_LOG_INSERT_SQL),
+            {"id": audit_log_id, "incident_id": incident_id},
+        )
+
+
+def test_live_audit_logs_update_is_rejected_by_trigger(
+    live_clean_db: str,
+) -> None:
+    """A direct UPDATE against `audit_logs` must raise. The trigger
+    raises with SQLSTATE P0001 (raise_exception); SQLAlchemy
+    surfaces this as a `DBAPIError`.
+    """
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = "inc_m2_10_update_probe"
+    audit_log_id = "aud_m2_10_update_probe"
+    _seed_minimal_audit_row(incident_id, audit_log_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as outer_session:
+        outer_session.commit()  # ensure the inserts above are flushed
+
+    # Attempt UPDATE in its own transaction so a failure rolls back
+    # cleanly without poisoning subsequent SELECTs.
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text(
+                    "UPDATE audit_logs SET event_name = 'tampered' "
+                    "WHERE id = :id"
+                ),
+                {"id": audit_log_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected UPDATE on audit_logs to raise; trigger may be missing"
+    )
+    assert "audit_logs is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # SELECT still works after the failed UPDATE rolled back.
+    with session_scope(url) as session:
+        row = session.execute(
+            text("SELECT event_name FROM audit_logs WHERE id = :id"),
+            {"id": audit_log_id},
+        ).scalar_one()
+    assert row == "m2_10.test", (
+        f"audit row was tampered despite trigger; saw event_name={row!r}"
+    )
+
+
+def test_live_audit_logs_delete_is_rejected_by_trigger(
+    live_clean_db: str,
+) -> None:
+    """A direct DELETE against `audit_logs` must raise."""
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = "inc_m2_10_delete_probe"
+    audit_log_id = "aud_m2_10_delete_probe"
+    _seed_minimal_audit_row(incident_id, audit_log_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text("DELETE FROM audit_logs WHERE id = :id"),
+                {"id": audit_log_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected DELETE on audit_logs to raise; trigger may be missing"
+    )
+    assert "audit_logs is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # SELECT still works after the failed DELETE rolled back.
+    with session_scope(url) as session:
+        row = session.execute(
+            text("SELECT id FROM audit_logs WHERE id = :id"),
+            {"id": audit_log_id},
+        ).scalar_one()
+    assert row == audit_log_id, (
+        f"audit row was deleted despite trigger; saw id={row!r}"
+    )
+
+
+def test_live_audit_logs_insert_still_works_with_trigger(
+    live_clean_db: str,
+) -> None:
+    """Sanity: the trigger only fires on UPDATE/DELETE; INSERT must
+    still succeed."""
+    incident_id = "inc_m2_10_insert_probe"
+    audit_log_id = "aud_m2_10_insert_probe"
+    _seed_minimal_audit_row(incident_id, audit_log_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        row = session.execute(
+            text("SELECT event_name FROM audit_logs WHERE id = :id"),
+            {"id": audit_log_id},
+        ).scalar_one()
+    assert row == "m2_10.test"

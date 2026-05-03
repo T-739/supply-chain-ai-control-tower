@@ -937,6 +937,46 @@ def test_invariant_12_no_future_milestone_class_or_function_definitions() -> Non
     )
 
 
+# --------------------------------------------------------------------------- #
+# 13. M2.10 audit_logs append-only DB hardening (static check)                #
+# --------------------------------------------------------------------------- #
+#
+# The runtime behavior of the trigger is exercised by the gated
+# live-DB tests in `test_live_db_infra.py`. The static invariant
+# here just asserts the migration file exists at the canonical path
+# and carries the trigger-shaped DDL — so a future slice that
+# accidentally renames or removes the file is caught immediately
+# without needing a live Postgres.
+
+
+_M2_10_MIGRATION_PATH = (
+    BACKEND_OPS_ROOT
+    / "alembic"
+    / "versions"
+    / "0004_audit_logs_append_only.py"
+)
+
+
+def test_invariant_13_m2_10_migration_exists_and_protects_audit_logs() -> None:
+    assert _M2_10_MIGRATION_PATH.is_file(), (
+        f"expected M2.10 migration at {_M2_10_MIGRATION_PATH}"
+    )
+    body = _M2_10_MIGRATION_PATH.read_text(encoding="utf-8")
+    # All four markers must be present in the migration body, not
+    # just the docstring — the regex-free substring check is fine
+    # because each marker is unique to the trigger DDL.
+    for marker in (
+        "audit_logs",
+        "BEFORE UPDATE OR DELETE",
+        "RAISE EXCEPTION",
+        "CREATE TRIGGER",
+        "DROP TRIGGER",
+    ):
+        assert marker in body, (
+            f"M2.10 migration missing {marker!r}"
+        )
+
+
 def test_invariant_12_no_future_milestone_routes_registered() -> None:
     """Walking the live FastAPI app: no route may include a
     future-milestone path fragment. Comment TODOs in source code
