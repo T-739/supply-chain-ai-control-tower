@@ -168,8 +168,8 @@ def test_live_alembic_downgrade_upgrade_rebuild(live_clean_db: str) -> None:
         version = session.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0005_recommendations", (
-        "expected head 0005_recommendations; "
+    assert version == "0006_recommendation_guards", (
+        "expected head 0006_recommendation_guards; "
         f"saw {version!r}"
     )
 
@@ -458,3 +458,270 @@ def test_live_audit_logs_insert_still_works_with_trigger(
             {"id": audit_log_id},
         ).scalar_one()
     assert row == "m2_10.test"
+
+
+# ---------------------------------------------------------------------------
+# M3.8 — recommendations / policy_decisions append-only triggers
+# ---------------------------------------------------------------------------
+#
+# Revision 0006 installs `BEFORE UPDATE OR DELETE` triggers on both
+# `recommendations` and `policy_decisions`. These tests run the real
+# M3.6a service against a seeded stockout incident, then prove the
+# triggers reject UPDATE / DELETE on both tables and that a normal
+# `run_stockout_recommendation` call still inserts the run-pair plus
+# the audit row.
+
+
+def _first_seeded_stockout_incident_id() -> str:
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        result = session.execute(
+            text(
+                "SELECT id FROM incidents "
+                "WHERE incident_type = 'stockout' "
+                "ORDER BY id ASC LIMIT 1"
+            )
+        )
+        row = result.scalar_one_or_none()
+    assert row is not None, (
+        "expected at least one seeded stockout incident; check the "
+        "seed script."
+    )
+    return row
+
+
+def _run_stockout_against_real_db(incident_id: str):
+    """Call the M3.6a service against real Postgres. Returns
+    `(recommendation_id, policy_decision_id, audit_log_id)`."""
+    from backend_ops.app.services.recommendations import (
+        run_stockout_recommendation,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        result = run_stockout_recommendation(session, incident_id)
+        # The session_scope context manager handles commit on exit.
+        return (
+            result.recommendation.id,
+            result.policy_decision.id,
+            result.audit_log.id,
+        )
+
+
+def test_live_run_stockout_recommendation_inserts_one_pair_and_audit(
+    freshly_seeded_db: str,
+) -> None:
+    """Sanity: with the M3.8 triggers installed, the M3.6a service
+    still completes a full run-pair insert + audit row.
+    """
+    incident_id = _first_seeded_stockout_incident_id()
+
+    pre_rec = _table_count("recommendations")
+    pre_pol = _table_count("policy_decisions")
+    pre_audit = _table_count("audit_logs")
+
+    rec_id, pol_id, aud_id = _run_stockout_against_real_db(incident_id)
+
+    assert _table_count("recommendations") == pre_rec + 1
+    assert _table_count("policy_decisions") == pre_pol + 1
+    assert _table_count("audit_logs") == pre_audit + 1
+
+    # Read back the audit row and confirm it is the new
+    # `recommendation.run` event (not e.g. an `incident.created`
+    # leak).
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        event_name = session.execute(
+            text("SELECT event_name FROM audit_logs WHERE id = :id"),
+            {"id": aud_id},
+        ).scalar_one()
+    assert event_name == "recommendation.run"
+
+    # The pair links 1:1.
+    with session_scope(url) as session:
+        linked = session.execute(
+            text(
+                "SELECT recommendation_id FROM policy_decisions "
+                "WHERE id = :id"
+            ),
+            {"id": pol_id},
+        ).scalar_one()
+    assert linked == rec_id
+
+
+def test_live_recommendations_update_is_rejected_by_trigger(
+    freshly_seeded_db: str,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = _first_seeded_stockout_incident_id()
+    rec_id, _, _ = _run_stockout_against_real_db(incident_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text(
+                    "UPDATE recommendations "
+                    "SET model_version = 'tampered' WHERE id = :id"
+                ),
+                {"id": rec_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected UPDATE on recommendations to raise; trigger may "
+        "be missing."
+    )
+    assert "recommendations is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+    assert "UPDATE is not allowed" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # SELECT still works after the failed UPDATE rolled back, and
+    # the row's `model_version` is unchanged.
+    with session_scope(url) as session:
+        model_version = session.execute(
+            text(
+                "SELECT model_version FROM recommendations "
+                "WHERE id = :id"
+            ),
+            {"id": rec_id},
+        ).scalar_one()
+    assert model_version == "stockout_rules_v1", (
+        f"recommendation was tampered despite trigger; "
+        f"saw model_version={model_version!r}"
+    )
+
+
+def test_live_recommendations_delete_is_rejected_by_trigger(
+    freshly_seeded_db: str,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = _first_seeded_stockout_incident_id()
+    rec_id, _, _ = _run_stockout_against_real_db(incident_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text("DELETE FROM recommendations WHERE id = :id"),
+                {"id": rec_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected DELETE on recommendations to raise; trigger may "
+        "be missing."
+    )
+    assert "recommendations is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+    assert "DELETE is not allowed" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # Row still present after the failed DELETE rolled back.
+    with session_scope(url) as session:
+        present = session.execute(
+            text(
+                "SELECT id FROM recommendations WHERE id = :id"
+            ),
+            {"id": rec_id},
+        ).scalar_one()
+    assert present == rec_id
+
+
+def test_live_policy_decisions_update_is_rejected_by_trigger(
+    freshly_seeded_db: str,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = _first_seeded_stockout_incident_id()
+    _, pol_id, _ = _run_stockout_against_real_db(incident_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text(
+                    "UPDATE policy_decisions "
+                    "SET reason_code = 'tampered' WHERE id = :id"
+                ),
+                {"id": pol_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected UPDATE on policy_decisions to raise; trigger may "
+        "be missing."
+    )
+    assert "policy_decisions is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+    assert "UPDATE is not allowed" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # SELECT still works after the failed UPDATE rolled back, and
+    # the row's `reason_code` is unchanged (still in the closed
+    # vocabulary, not the literal "tampered" string).
+    with session_scope(url) as session:
+        reason_code = session.execute(
+            text(
+                "SELECT reason_code FROM policy_decisions "
+                "WHERE id = :id"
+            ),
+            {"id": pol_id},
+        ).scalar_one()
+    assert reason_code != "tampered"
+
+
+def test_live_policy_decisions_delete_is_rejected_by_trigger(
+    freshly_seeded_db: str,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    incident_id = _first_seeded_stockout_incident_id()
+    _, pol_id, _ = _run_stockout_against_real_db(incident_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text("DELETE FROM policy_decisions WHERE id = :id"),
+                {"id": pol_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+
+    assert raised is not None, (
+        "expected DELETE on policy_decisions to raise; trigger may "
+        "be missing."
+    )
+    assert "policy_decisions is append-only" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+    assert "DELETE is not allowed" in str(raised), (
+        f"unexpected error message: {raised}"
+    )
+
+    # Row still present after the failed DELETE rolled back.
+    with session_scope(url) as session:
+        present = session.execute(
+            text(
+                "SELECT id FROM policy_decisions WHERE id = :id"
+            ),
+            {"id": pol_id},
+        ).scalar_one()
+    assert present == pol_id

@@ -26,6 +26,7 @@ REV_IDENTITY = "0002_identity_tables"
 REV_OPS = "0003_initial_ops_tables"
 REV_AUDIT_TRIGGER = "0004_audit_logs_append_only"
 REV_RECOMMENDATIONS = "0005_recommendations"
+REV_RECOMMENDATION_GUARDS = "0006_recommendation_guards"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
@@ -90,11 +91,13 @@ def _executable_section(file_name: str) -> str:
 ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
 
 
-def test_alembic_heads_reports_recommendations_as_head() -> None:
+def test_alembic_heads_reports_recommendation_guards_as_head() -> None:
     # ScriptDirectory.get_heads() returns a list, not a tuple. After
-    # M3.2 the head is `0005_recommendations`.
+    # M3.8 the head is `0006_recommendation_guards`.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_RECOMMENDATIONS], f"unexpected heads: {heads}"
+    assert heads == [REV_RECOMMENDATION_GUARDS], (
+        f"unexpected heads: {heads}"
+    )
 
 
 def test_every_revision_id_fits_alembic_version_num() -> None:
@@ -114,11 +117,12 @@ def test_every_revision_id_fits_alembic_version_num() -> None:
     )
 
 
-def test_revision_chain_is_linear_baseline_to_recommendations() -> None:
+def test_revision_chain_is_linear_baseline_to_recommendation_guards() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
     assert chain_top_down == [
+        REV_RECOMMENDATION_GUARDS,
         REV_RECOMMENDATIONS,
         REV_AUDIT_TRIGGER,
         REV_OPS,
@@ -134,6 +138,7 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_ops = script.get_revision(REV_OPS)
     rev_audit_trigger = script.get_revision(REV_AUDIT_TRIGGER)
     rev_recommendations = script.get_revision(REV_RECOMMENDATIONS)
+    rev_rec_guards = script.get_revision(REV_RECOMMENDATION_GUARDS)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
@@ -145,6 +150,10 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     assert (
         rev_recommendations is not None
         and rev_recommendations.down_revision == REV_AUDIT_TRIGGER
+    )
+    assert (
+        rev_rec_guards is not None
+        and rev_rec_guards.down_revision == REV_RECOMMENDATIONS
     )
 
 
@@ -204,6 +213,7 @@ def test_0003_creates_only_initial_ops_tables() -> None:
         "0003_initial_ops_tables.py",
         "0004_audit_logs_append_only.py",
         "0005_recommendations.py",
+        "0006_recommendation_guards.py",
     ],
 )
 @pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
