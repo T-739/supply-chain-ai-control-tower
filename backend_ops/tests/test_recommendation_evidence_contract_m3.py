@@ -74,6 +74,26 @@ ROUTE_PATH = "/ops/incidents/{incident_id}/run-recommendation"
 SEED_USER_EMAIL = "ops_manager@example.com"
 
 
+@pytest.fixture(autouse=True)
+def _patch_prompt_version_lookup_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Autouse: stub the M3.9b prompt-version lookup so service-level
+    helpers (`_service_run`) and API-level helpers (`_wire_repos`)
+    both see a PASSING prompt version. The API helper re-patches it
+    with a SimpleNamespace; the autouse default keeps service-level
+    runs honest.
+    """
+    from types import SimpleNamespace
+
+    pv_stub = SimpleNamespace(id="pv_stockout_recommender_1_0")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.prompt_versions."
+        "get_latest_passing_for_target_agent",
+        lambda session, target_agent: pv_stub,
+    )
+
+
 # --- Helpers (API-level) --------------------------------------------------
 
 
@@ -182,6 +202,8 @@ def client(api_session_holder):
 
 
 def _wire_repos(monkeypatch: pytest.MonkeyPatch, payload=None):
+    from types import SimpleNamespace
+
     incident, event = _orm_incident_and_event(payload=payload)
     monkeypatch.setattr(
         "backend_ops.app.repositories.incidents.get_by_id",
@@ -194,6 +216,14 @@ def _wire_repos(monkeypatch: pytest.MonkeyPatch, payload=None):
     monkeypatch.setattr(
         "backend_ops.app.repositories.users.get_by_email",
         lambda session, email: _make_user(),
+    )
+    # M3.9b: stub the prompt-version lookup so the run service finds
+    # a PASSING row.
+    pv_stub = SimpleNamespace(id="pv_stockout_recommender_1_0")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.prompt_versions."
+        "get_latest_passing_for_target_agent",
+        lambda session, target_agent: pv_stub,
     )
     return incident, event
 

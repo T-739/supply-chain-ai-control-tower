@@ -399,6 +399,9 @@ def test_recommendation_read_default_dicts_are_unshared() -> None:
 
 
 def test_recommendation_read_forbids_extra_fields() -> None:
+    # `prompt_version_id` is a real field on the schema (added in
+    # M3.9b); use a name that is definitely not on the schema to
+    # exercise `extra="forbid"`.
     with pytest.raises(ValidationError):
         RecommendationRead(
             id="rec_x",
@@ -407,7 +410,7 @@ def test_recommendation_read_forbids_extra_fields() -> None:
             model_version="rules-stockout-1",
             policy_version="policy-1",
             created_at=_utc_now(),
-            prompt_version_id="pv_1",  # type: ignore[call-arg]
+            llm_call_log_id="llm_1",  # type: ignore[call-arg]
         )
 
 
@@ -423,6 +426,9 @@ def test_recommendation_read_field_set_matches_rfc_10_4_plus_typed_governance() 
         "model_version",
         "policy_version",
         "created_at",
+        # M3.9b — beyond RFC §10.4. Defaults to `None` per the M3.1b
+        # contract; M3.9b populates it on every fresh recommendation.
+        "prompt_version_id",
     }
 
 

@@ -46,6 +46,8 @@ EXPECTED_SEED_COUNTS = {
     "events": 6,
     "audit_logs": 6,
     "human_decisions": 0,
+    # M3.9b — single default stockout-recommender prompt version row.
+    "prompt_versions": 1,
 }
 
 ADR_005_EMAILS = {
@@ -725,3 +727,64 @@ def test_live_policy_decisions_delete_is_rejected_by_trigger(
             {"id": pol_id},
         ).scalar_one()
     assert present == pol_id
+
+
+# ---------------------------------------------------------------------------
+# M3.9b — prompt-version registry + recommendation binding (live)
+# ---------------------------------------------------------------------------
+
+
+def test_live_seed_writes_default_stockout_prompt_version(
+    freshly_seeded_db: str,
+) -> None:
+    """The M3.9b seed inserts exactly one default prompt version row
+    for the stockout recommender, with regression_status PASSING.
+    """
+    from backend_ops.app.core.prompt_version_constants import (
+        PROMPT_REGRESSION_PASSING,
+        STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+        STOCKOUT_RECOMMENDER_TARGET_AGENT,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        row = session.execute(
+            text(
+                "SELECT id, target_agent, regression_status "
+                "FROM prompt_versions"
+            )
+        ).all()
+    assert len(row) == 1, f"expected exactly one prompt version; saw {row}"
+    pv_id, target_agent, regression_status = row[0]
+    assert pv_id == STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID
+    assert target_agent == STOCKOUT_RECOMMENDER_TARGET_AGENT
+    assert regression_status == PROMPT_REGRESSION_PASSING
+
+
+def test_live_run_recommendation_binds_prompt_version_id(
+    freshly_seeded_db: str,
+) -> None:
+    """A real `run_stockout_recommendation` against Postgres inserts
+    a recommendation row whose `prompt_version_id` FK points at the
+    seeded default prompt-version row.
+    """
+    from backend_ops.app.core.prompt_version_constants import (
+        STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+    )
+
+    incident_id = _first_seeded_stockout_incident_id()
+    rec_id, _, _ = _run_stockout_against_real_db(incident_id)
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        bound = session.execute(
+            text(
+                "SELECT prompt_version_id FROM recommendations "
+                "WHERE id = :id"
+            ),
+            {"id": rec_id},
+        ).scalar_one()
+    assert bound == STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID, (
+        f"recommendation must bind to the seeded prompt version; "
+        f"saw prompt_version_id={bound!r}"
+    )

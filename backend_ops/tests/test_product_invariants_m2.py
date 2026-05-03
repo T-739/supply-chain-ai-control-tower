@@ -335,6 +335,12 @@ EXPECTED_REPO_SURFACES: dict[str, set[str]] = {
         "get_by_recommendation_id",
         "list_for_incident",
     },
+    "backend_ops.app.repositories.prompt_versions": {
+        "add",
+        "get_by_id",
+        "get_latest_passing_for_target_agent",
+        "list_for_target_agent",
+    },
 }
 
 
@@ -358,6 +364,8 @@ _APPEND_ONLY_REPO_MODULES = (
     # M3.3 — recommendations and policy_decisions are also append-only.
     "backend_ops.app.repositories.recommendations",
     "backend_ops.app.repositories.policy_decisions",
+    # M3.9b — prompt_versions registry is append-only.
+    "backend_ops.app.repositories.prompt_versions",
 )
 _FORBIDDEN_MUTATION_VERBS = ("update", "delete", "remove", "drop", "patch", "set")
 

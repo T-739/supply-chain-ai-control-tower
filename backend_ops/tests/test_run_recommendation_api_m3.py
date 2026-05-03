@@ -186,6 +186,28 @@ def _patch_seeded_user(
     )
 
 
+def _patch_prompt_version(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    prompt_version_id: str = "pv_stockout_recommender_1_0",
+) -> None:
+    """Patch the M3.9b prompt-version lookup so the service finds a
+    PASSING prompt version row for the stockout recommender.
+
+    Tests that want the "no PASSING prompt version registered → 409"
+    path should not call this helper (or should pass
+    `prompt_version_id=None` via a separate explicit monkeypatch).
+    """
+    from types import SimpleNamespace
+
+    stub = SimpleNamespace(id=prompt_version_id)
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.prompt_versions."
+        "get_latest_passing_for_target_agent",
+        lambda session, target_agent: stub,
+    )
+
+
 def _patch_existing_incident(
     monkeypatch: pytest.MonkeyPatch, incident: Incident | None
 ) -> None:
@@ -214,8 +236,9 @@ def _seed_typical_stockout(
     payload: dict[str, Any] | None = None,
 ) -> Incident:
     """Wire a stockout incident + a single payload event into the
-    monkey-patched repos, plus the seeded ops_manager user. Returns
-    the incident for the test to refer to.
+    monkey-patched repos, plus the seeded ops_manager user, plus
+    the M3.9b default prompt version. Returns the incident for the
+    test to refer to.
     """
     incident = _orm_incident(severity=severity)
     _patch_existing_incident(monkeypatch, incident)
@@ -233,6 +256,7 @@ def _seed_typical_stockout(
         ],
     )
     _patch_seeded_user(monkeypatch, _make_user())
+    _patch_prompt_version(monkeypatch)
     return incident
 
 
@@ -606,6 +630,7 @@ def test_rerun_does_not_mutate_first_governance_truth_dict(
         ],
     )
     _patch_seeded_user(monkeypatch, _make_user())
+    _patch_prompt_version(monkeypatch)
 
     with TestClient(app, raise_server_exceptions=False) as client:
         # Per-request session holders to avoid cross-request state.

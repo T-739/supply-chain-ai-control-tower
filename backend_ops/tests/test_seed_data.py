@@ -12,11 +12,20 @@ from typing import Any
 
 import pytest
 
+from backend_ops.app.core.prompt_version_constants import (
+    PROMPT_REGRESSION_PASSING,
+    STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+    STOCKOUT_RECOMMENDER_PROMPT_ID,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+    STOCKOUT_RECOMMENDER_TARGET_AGENT,
+)
 from backend_ops.app.models import (
     AuditLog,
     Event,
     Incident,
     Organization,
+    PromptVersion,
     Role,
     User,
 )
@@ -259,13 +268,40 @@ def test_repeated_build_seed_objects_returns_same_field_values() -> None:
 
 
 class _FakeSession:
-    def __init__(self) -> None:
+    """Fake `Session` for seed-shape tests.
+
+    Records `merge()` calls (used for everything except prompt
+    versions), tracks `flush()` calls, and supports the
+    `get()` / `add()` pair used by the M3.9b insert-if-missing
+    prompt-version path. `_existing_prompt_versions` lets a test
+    simulate "this row already exists" for the idempotency check.
+    """
+
+    def __init__(
+        self,
+        *,
+        existing_prompt_versions: dict[str, PromptVersion] | None = None,
+    ) -> None:
         self.merged: list[Any] = []
+        self.added: list[Any] = []
         self.flush_calls: int = 0
+        self._existing_prompt_versions: dict[str, PromptVersion] = (
+            existing_prompt_versions or {}
+        )
 
     def merge(self, obj: Any) -> Any:
         self.merged.append(obj)
         return obj
+
+    def add(self, obj: Any) -> None:
+        self.added.append(obj)
+        if isinstance(obj, PromptVersion):
+            self._existing_prompt_versions[obj.id] = obj
+
+    def get(self, model: type, ident: str) -> Any | None:
+        if model is PromptVersion:
+            return self._existing_prompt_versions.get(ident)
+        return None
 
     def flush(self) -> None:
         self.flush_calls += 1
@@ -281,20 +317,100 @@ def test_seed_database_returns_expected_summary() -> None:
         "incidents": len(DEMO_STOCKOUT_INCIDENTS),
         "events": len(DEMO_STOCKOUT_INCIDENTS),
         "audit_logs": len(DEMO_STOCKOUT_INCIDENTS),
+        "prompt_versions": 1,
     }
 
 
-def test_seed_database_uses_merge_for_every_object() -> None:
+def test_seed_database_uses_merge_for_every_non_prompt_version_object() -> None:
     session = _FakeSession()
     seed_database(session)
-    expected = (
+    # Prompt versions take the insert-if-missing path (`session.add`),
+    # not `session.merge`, so the merged-count contract excludes them.
+    expected_merged = (
         1
         + len(DEMO_ROLES)
         + len(DEMO_USERS)
         + len(DEMO_STOCKOUT_INCIDENTS) * 3  # incident + event + audit
     )
-    assert len(session.merged) == expected
+    assert len(session.merged) == expected_merged
+    # Exactly one prompt version was inserted via add().
+    pv_added = [o for o in session.added if isinstance(o, PromptVersion)]
+    assert len(pv_added) == 1
     assert session.flush_calls >= 1
+
+
+def test_seed_database_inserts_prompt_version_via_add_not_merge() -> None:
+    """Per the M3.9b contract `prompt_versions` rows are immutable —
+    `merge()` would silently rewrite an existing row. The seed must
+    use `session.add()` after `session.get()` confirms the row is
+    missing.
+    """
+    session = _FakeSession()
+    seed_database(session)
+    pv_in_merged = [
+        o for o in session.merged if isinstance(o, PromptVersion)
+    ]
+    assert pv_in_merged == [], (
+        "prompt versions must not be merged; use insert-if-missing"
+    )
+
+
+def test_seed_database_skips_existing_prompt_version_on_rerun() -> None:
+    """Re-seeding must not insert a duplicate or rewrite the
+    existing default prompt version row.
+    """
+    pre_existing = PromptVersion(
+        id=STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+        prompt_id=STOCKOUT_RECOMMENDER_PROMPT_ID,
+        prompt_version=STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+        target_agent=STOCKOUT_RECOMMENDER_TARGET_AGENT,
+        change_note=STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+        regression_status=PROMPT_REGRESSION_PASSING,
+    )
+    session = _FakeSession(
+        existing_prompt_versions={pre_existing.id: pre_existing}
+    )
+    seed_database(session)
+    # No new prompt version was added; the existing row was not
+    # touched (no merge() call would mutate it).
+    pv_added = [o for o in session.added if isinstance(o, PromptVersion)]
+    assert pv_added == []
+    pv_merged = [
+        o for o in session.merged if isinstance(o, PromptVersion)
+    ]
+    assert pv_merged == []
+
+
+def test_seed_database_default_prompt_version_matches_constants() -> None:
+    objects = build_seed_objects()
+    assert len(objects.prompt_versions) == 1
+    pv = objects.prompt_versions[0]
+    assert pv.id == STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID
+    assert pv.prompt_id == STOCKOUT_RECOMMENDER_PROMPT_ID
+    assert pv.prompt_version == STOCKOUT_RECOMMENDER_PROMPT_VERSION
+    assert pv.target_agent == STOCKOUT_RECOMMENDER_TARGET_AGENT
+    assert pv.change_note == STOCKOUT_RECOMMENDER_CHANGE_NOTE
+    assert pv.regression_status == PROMPT_REGRESSION_PASSING
+
+
+def test_seed_default_prompt_version_has_no_prompt_text_or_secret_fields() -> None:
+    """The seeded `PromptVersion` instance must carry the metadata
+    columns only — never prompt text, prompt template, API keys, or
+    other secret-bearing fields, even via setattr.
+    """
+    objects = build_seed_objects()
+    pv = objects.prompt_versions[0]
+    for forbidden in (
+        "prompt_text",
+        "prompt_template",
+        "system_prompt",
+        "api_key",
+        "api_secret",
+        "secret",
+        "credentials",
+        "auth_token",
+    ):
+        assert not hasattr(pv, forbidden) or getattr(pv, forbidden) is None
 
 
 @pytest.mark.parametrize(

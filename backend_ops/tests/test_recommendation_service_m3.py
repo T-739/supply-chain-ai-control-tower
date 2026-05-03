@@ -22,7 +22,16 @@ import pytest
 from sqlalchemy.sql import Select
 
 from backend_ops.app.core.exceptions import ConflictError, NotFoundError
+from backend_ops.app.core.prompt_version_constants import (
+    PROMPT_REGRESSION_PASSING,
+    STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+    STOCKOUT_RECOMMENDER_PROMPT_ID,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+    STOCKOUT_RECOMMENDER_TARGET_AGENT,
+)
 from backend_ops.app.models.operations import AuditLog, Event, Incident
+from backend_ops.app.models.prompt_versions import PromptVersion
 from backend_ops.app.models.recommendations import (
     PolicyDecision,
     Recommendation,
@@ -34,6 +43,37 @@ from backend_ops.app.services.recommendations import (
     build_stockout_input_from_incident_and_events,
     run_stockout_recommendation,
 )
+
+
+def _default_prompt_version() -> PromptVersion:
+    return PromptVersion(
+        id=STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+        prompt_id=STOCKOUT_RECOMMENDER_PROMPT_ID,
+        prompt_version=STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+        target_agent=STOCKOUT_RECOMMENDER_TARGET_AGENT,
+        change_note=STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+        regression_status=PROMPT_REGRESSION_PASSING,
+        created_at=datetime(2026, 5, 1, 0, 0, 0, tzinfo=timezone.utc),
+    )
+
+
+@pytest.fixture(autouse=True)
+def _patch_prompt_version_lookup(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Autouse: stub the M3.9b prompt-version lookup for every M3.6a
+    service test so the run service finds a default PromptVersion.
+
+    Tests that want to exercise the "no PASSING prompt version
+    registered → ConflictError" path can re-patch the lookup to
+    return `None`.
+    """
+    pv = _default_prompt_version()
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.prompt_versions."
+        "get_latest_passing_for_target_agent",
+        lambda session, target_agent: pv,
+    )
 
 
 # --- Fake session ----------------------------------------------------------

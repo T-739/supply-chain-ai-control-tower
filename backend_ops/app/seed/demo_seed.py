@@ -20,12 +20,21 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from backend_ops.app.core.prompt_version_constants import (
+    PROMPT_REGRESSION_PASSING,
+    STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+    STOCKOUT_RECOMMENDER_PROMPT_ID,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+    STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+    STOCKOUT_RECOMMENDER_TARGET_AGENT,
+)
 from backend_ops.app.models import (
     AuditLog,
     Event,
     HumanDecision,  # noqa: F401  (registered metadata even though unused here)
     Incident,
     Organization,
+    PromptVersion,
     Role,
     User,
 )
@@ -266,6 +275,7 @@ class SeedObjects:
     incidents: list[Incident] = field(default_factory=list)
     events: list[Event] = field(default_factory=list)
     audit_logs: list[AuditLog] = field(default_factory=list)
+    prompt_versions: list[PromptVersion] = field(default_factory=list)
 
 
 def _audit_payload(incident: dict[str, Any]) -> dict[str, Any]:
@@ -357,6 +367,18 @@ def build_seed_objects() -> SeedObjects:
             )
         )
 
+    prompt_versions = [
+        PromptVersion(
+            id=STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+            prompt_id=STOCKOUT_RECOMMENDER_PROMPT_ID,
+            prompt_version=STOCKOUT_RECOMMENDER_PROMPT_VERSION,
+            target_agent=STOCKOUT_RECOMMENDER_TARGET_AGENT,
+            change_note=STOCKOUT_RECOMMENDER_CHANGE_NOTE,
+            regression_status=PROMPT_REGRESSION_PASSING,
+            created_at=SEED_TIMESTAMP,
+        )
+    ]
+
     return SeedObjects(
         organization=org,
         roles=roles,
@@ -364,6 +386,7 @@ def build_seed_objects() -> SeedObjects:
         incidents=incidents,
         events=events,
         audit_logs=audit_logs,
+        prompt_versions=prompt_versions,
     )
 
 
@@ -375,6 +398,13 @@ def seed_database(session: Session) -> dict[str, int]:
     any rows the operator may have written between runs. The caller is
     responsible for `session.commit()` (the M1.7 CLI does this via
     `session_scope`).
+
+    Prompt versions use insert-if-missing rather than `merge()`. Per
+    the M3.9b prompt-version contract a registered prompt version is
+    immutable — `merge()` would silently rewrite an existing
+    registry row's `change_note` / `regression_status` if the seed
+    constants ever drifted. Insert-if-missing keeps the registry
+    honest while still being idempotent.
 
     Returns a count summary keyed by table name.
     """
@@ -396,6 +426,14 @@ def seed_database(session: Session) -> dict[str, int]:
         session.merge(event)
     for audit in objects.audit_logs:
         session.merge(audit)
+
+    for prompt_version in objects.prompt_versions:
+        # Insert-if-missing only. Re-seeding must NOT mutate an
+        # already-registered prompt version row.
+        existing = session.get(PromptVersion, prompt_version.id)
+        if existing is None:
+            session.add(prompt_version)
+
     session.flush()
 
     return {
@@ -405,4 +443,5 @@ def seed_database(session: Session) -> dict[str, int]:
         "incidents": len(objects.incidents),
         "events": len(objects.events),
         "audit_logs": len(objects.audit_logs),
+        "prompt_versions": len(objects.prompt_versions),
     }

@@ -297,6 +297,7 @@ def run_recommendation(
         model_version=result.recommendation.model_version,
         policy_version=result.recommendation.policy_version,
         created_at=result.recommendation.created_at,
+        prompt_version_id=result.recommendation.prompt_version_id,
     )
     policy_decision = PolicyDecisionRead.model_validate(result.policy_decision)
     return RunRecommendationResponse(

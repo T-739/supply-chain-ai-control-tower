@@ -199,6 +199,12 @@ class RecommendationRead(_ReadModel):
     model_version: str = Field(min_length=1, max_length=64)
     policy_version: str = Field(min_length=1, max_length=64)
     created_at: datetime
+    # Beyond RFC §10.4 — added in M3.9a as a nullable FK to
+    # `prompt_versions.id`. M3.9b binds every new recommendation to
+    # the seeded default prompt version row, so freshly-created rows
+    # have a non-null id; pre-M3.9b rows (none in v0.1) would carry
+    # `None`.
+    prompt_version_id: str | None = None
 
 
 class PolicyDecisionRead(_ReadModel):

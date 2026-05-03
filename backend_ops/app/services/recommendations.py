@@ -48,6 +48,9 @@ from backend_ops.app.core.ids import (
     generate_policy_decision_id,
     generate_recommendation_id,
 )
+from backend_ops.app.core.prompt_version_constants import (
+    STOCKOUT_RECOMMENDER_TARGET_AGENT,
+)
 from backend_ops.app.core.recommendation_constants import (
     RECOMMENDATION_RUN_AUDIT_EVENT_NAME,
 )
@@ -64,6 +67,9 @@ from backend_ops.app.models.recommendations import (
 from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import (
     policy_decisions as policy_decisions_repo,
+)
+from backend_ops.app.repositories import (
+    prompt_versions as prompt_versions_repo,
 )
 from backend_ops.app.repositories import recommendations as recommendations_repo
 from backend_ops.app.schemas.recommendation_kernel import (
@@ -269,6 +275,16 @@ def run_stockout_recommendation(
     incident = incidents_service.get_incident_or_raise(session, incident_id)
     _validate_incident_for_stockout_run(incident)
 
+    prompt_version = prompt_versions_repo.get_latest_passing_for_target_agent(
+        session, STOCKOUT_RECOMMENDER_TARGET_AGENT
+    )
+    if prompt_version is None:
+        raise ConflictError(
+            "no PASSING prompt version is registered for target agent "
+            f"{STOCKOUT_RECOMMENDER_TARGET_AGENT!r}; seed the prompt "
+            "version registry before running a recommendation."
+        )
+
     events = list(events_repo.list_for_incident(session, incident_id))
 
     kernel_input = build_stockout_input_from_incident_and_events(
@@ -296,6 +312,7 @@ def run_stockout_recommendation(
         retrieval_evidence_json=dict(draft.retrieval_evidence_json),
         model_version=draft.model_version,
         policy_version=decision.policy_version,
+        prompt_version_id=prompt_version.id,
     )
     recommendations_repo.add(session, recommendation)
 

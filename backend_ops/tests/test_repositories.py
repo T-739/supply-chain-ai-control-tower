@@ -33,6 +33,8 @@ APPEND_ONLY_MODULES = (
     # M3.3 — recommendations and policy_decisions are also append-only.
     "backend_ops.app.repositories.recommendations",
     "backend_ops.app.repositories.policy_decisions",
+    # M3.9b — prompt_versions registry is append-only.
+    "backend_ops.app.repositories.prompt_versions",
 )
 
 ALL_REPO_MODULES = (
@@ -43,6 +45,7 @@ ALL_REPO_MODULES = (
     "backend_ops.app.repositories.users",
     "backend_ops.app.repositories.recommendations",
     "backend_ops.app.repositories.policy_decisions",
+    "backend_ops.app.repositories.prompt_versions",
 )
 
 FORBIDDEN_FUNCTION_NAMES = ("update", "delete", "remove", "drop", "patch")
