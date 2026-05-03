@@ -165,3 +165,53 @@ STOCKOUT_EVIDENCE_REF_COST_ESTIMATE: Final = "cost_estimate"
 # retrieval-augmented kernel.
 
 STOCKOUT_RETRIEVAL_MODE_RULES_ONLY: Final = "rules_only_no_retrieval"
+
+# --- Policy gate (M3.5) ---------------------------------------------------
+#
+# `STOCKOUT_POLICY_VERSION` is written into both
+# `recommendations.policy_version` and `policy_decisions.policy_version`
+# (per the M3.1a contract §5, "mirrors `policy_decisions.policy_version`
+# for the same run-pair"). The kernel and the policy gate may evolve
+# independently — `STOCKOUT_RULES_MODEL_VERSION` tracks the kernel,
+# `STOCKOUT_POLICY_VERSION` tracks the gate.
+
+STOCKOUT_POLICY_VERSION: Final = "stockout_policy_v1"
+
+# Closed M3 reason-code vocabulary written into
+# `policy_decisions.reason_code`. Five values, ordered by the routing
+# rule that produced them (see `kernels/policy_gate.py` for the
+# matching priority chain). A DB CHECK constraint on `reason_code` is
+# **not** added in M3.5 (per M3.2 deferral); the closed vocabulary is
+# enforced at the schema layer (`Literal[...]`) for now and will be
+# locked at the DB layer in a later hardening slice if desired.
+
+POLICY_REASON_HIGH_SEVERITY: Final = "HIGH_SEVERITY"
+POLICY_REASON_SLA_RISK: Final = "SLA_RISK"
+POLICY_REASON_COST_RISK: Final = "COST_RISK"
+POLICY_REASON_NO_FEASIBLE_ACTION: Final = "NO_FEASIBLE_ACTION"
+POLICY_REASON_WITHIN_AUTO_THRESHOLD: Final = "WITHIN_AUTO_THRESHOLD"
+
+POLICY_REASON_CODES: Final[tuple[str, ...]] = (
+    POLICY_REASON_HIGH_SEVERITY,
+    POLICY_REASON_SLA_RISK,
+    POLICY_REASON_COST_RISK,
+    POLICY_REASON_NO_FEASIBLE_ACTION,
+    POLICY_REASON_WITHIN_AUTO_THRESHOLD,
+)
+
+# SLA threshold (hours remaining) at or below which the policy gate
+# routes to HUMAN_REQUIRED for SLA risk. Matches the M3.4 kernel's
+# HIGH-risk SLA threshold so a stockout that's HIGH risk because of
+# SLA pressure also fires the SLA_RISK rule (HIGH_SEVERITY wins by
+# priority — see `kernels/policy_gate.py`).
+
+STOCKOUT_POLICY_SLA_RISK_HOURS: Final = 6.0
+
+# Cost threshold (selected estimated cost) at or above which the
+# policy gate routes to HUMAN_REQUIRED for cost risk. Picked per the
+# M3.5 prompt: 500.0 is well above the kernel's default candidate
+# costs (transfer 100, expedite 250, compensate 75) so the rule does
+# not fire on default-cost runs but does fire on real cost
+# estimates that exceed half a thousand.
+
+STOCKOUT_COST_RISK_THRESHOLD: Final = 500.0
