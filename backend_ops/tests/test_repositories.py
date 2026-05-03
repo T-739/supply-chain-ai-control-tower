@@ -30,6 +30,9 @@ APPEND_ONLY_MODULES = (
     "backend_ops.app.repositories.events",
     "backend_ops.app.repositories.audit_logs",
     "backend_ops.app.repositories.human_decisions",
+    # M3.3 — recommendations and policy_decisions are also append-only.
+    "backend_ops.app.repositories.recommendations",
+    "backend_ops.app.repositories.policy_decisions",
 )
 
 ALL_REPO_MODULES = (
@@ -38,6 +41,8 @@ ALL_REPO_MODULES = (
     "backend_ops.app.repositories.audit_logs",
     "backend_ops.app.repositories.human_decisions",
     "backend_ops.app.repositories.users",
+    "backend_ops.app.repositories.recommendations",
+    "backend_ops.app.repositories.policy_decisions",
 )
 
 FORBIDDEN_FUNCTION_NAMES = ("update", "delete", "remove", "drop", "patch")

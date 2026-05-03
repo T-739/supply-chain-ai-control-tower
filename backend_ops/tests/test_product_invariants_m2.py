@@ -321,6 +321,18 @@ EXPECTED_REPO_SURFACES: dict[str, set[str]] = {
         "list_all",
         "set_status",
     },
+    "backend_ops.app.repositories.recommendations": {
+        "add",
+        "get_by_id",
+        "list_for_incident",
+        "get_latest_for_incident",
+    },
+    "backend_ops.app.repositories.policy_decisions": {
+        "add",
+        "get_by_id",
+        "get_by_recommendation_id",
+        "list_for_incident",
+    },
 }
 
 
@@ -341,6 +353,9 @@ _APPEND_ONLY_REPO_MODULES = (
     "backend_ops.app.repositories.events",
     "backend_ops.app.repositories.audit_logs",
     "backend_ops.app.repositories.human_decisions",
+    # M3.3 — recommendations and policy_decisions are also append-only.
+    "backend_ops.app.repositories.recommendations",
+    "backend_ops.app.repositories.policy_decisions",
 )
 _FORBIDDEN_MUTATION_VERBS = ("update", "delete", "remove", "drop", "patch", "set")
 
