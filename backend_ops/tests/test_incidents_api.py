@@ -37,6 +37,8 @@ import importlib
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -44,6 +46,16 @@ from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.main import app
 from backend_ops.app.models.operations import AuditLog, Event, Incident
 from backend_ops.app.services import incidents as incidents_service
+
+# Per the M3 closeout audit risk M-1 the operator-triggered M2 write
+# routes (`POST /ops/incidents`, `/events`, `/status-transition`)
+# now require demo identity. The test fixtures below default every
+# request to a stub `ops_manager@example.com` so the existing M2 /
+# M3 happy-path tests still hit 201 / 200; the dedicated identity
+# tests in `test_operator_actor_attribution_m4_prep.py` exercise
+# the missing / unknown / inactive paths explicitly.
+SEED_USER_EMAIL = "ops_manager@example.com"
+SEED_USER_ID = "user_ops_manager"
 
 
 # --- Fake session ----------------------------------------------------------
@@ -132,8 +144,39 @@ def fake_session_holder() -> dict:
 
 
 @pytest.fixture()
-def client(fake_session_holder: dict) -> TestClient:
-    return TestClient(app)
+def client(
+    fake_session_holder: dict, monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    """TestClient with a default `X-Demo-User-Email` header.
+
+    The header is set at the TestClient level (not via
+    `app.dependency_overrides`) so the real `resolve_demo_user`
+    dependency still runs end-to-end on every request — a test
+    that explicitly passes `headers={}` (no header) still gets
+    401 from the dependency. The seeded-user lookup is
+    monkeypatched because the FakeSession does not implement
+    `session.execute(select(User).where(...))`.
+    """
+    stub_user = SimpleNamespace(
+        id=SEED_USER_ID,
+        organization_id="org_demo_control_tower",
+        role_id="role_ops_manager",
+        email=SEED_USER_EMAIL,
+        display_name="Ops Manager (Demo)",
+        is_active=True,
+        role=SimpleNamespace(
+            id="role_ops_manager",
+            name="OPS_MANAGER",
+            description=None,
+        ),
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.users.get_by_email",
+        lambda session, email: (
+            stub_user if email == SEED_USER_EMAIL else None
+        ),
+    )
+    return TestClient(app, headers={"X-Demo-User-Email": SEED_USER_EMAIL})
 
 
 # --- Route registration ----------------------------------------------------
@@ -184,7 +227,9 @@ def test_create_incident_without_initial_event(
     assert len(events) == 0
     assert len(audits) == 1
     assert audits[0].event_name == "incident.created"
-    assert audits[0].actor_type == "SYSTEM"
+    # M3.11 / M4.0 — operator-triggered route now records USER actor.
+    assert audits[0].actor_type == "USER"
+    assert audits[0].actor_id == SEED_USER_ID
     assert audits[0].before_json is None
     assert audits[0].after_json["incident_id"] == "inc_test_no_event_001"
     assert session.commit_count == 1
@@ -1069,7 +1114,9 @@ def test_append_event_happy_path(
     assert len(audits) == 1
     assert events[0].id == "evt_append_001"
     assert audits[0].event_name == "incident.event.appended"
-    assert audits[0].actor_type == "SYSTEM"
+    # M3.11 / M4.0 — operator-triggered route now records USER actor.
+    assert audits[0].actor_type == "USER"
+    assert audits[0].actor_id == SEED_USER_ID
     assert audits[0].before_json is None
     assert audits[0].after_json["incident_id"] == "inc_append_001"
     assert audits[0].after_json["event_id"] == "evt_append_001"
@@ -1753,7 +1800,9 @@ def test_status_transition_happy_path_open_to_waiting_human(
     assert len(incidents) == 0
     audit = audits[0]
     assert audit.event_name == "incident.status.transitioned"
-    assert audit.actor_type == "SYSTEM"
+    # M3.11 / M4.0 — operator-triggered route now records USER actor.
+    assert audit.actor_type == "USER"
+    assert audit.actor_id == SEED_USER_ID
     assert audit.before_json == {
         "incident_id": "inc_tx_001",
         "status": "OPEN",

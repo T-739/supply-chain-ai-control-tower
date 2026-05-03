@@ -82,8 +82,18 @@ router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
 )
 def create_incident(
     request: IncidentCreateRequest,
+    user: User = Depends(resolve_demo_user),
     session: Session = Depends(get_db_session),
 ) -> IncidentCreateResponse:
+    """Per the M3 closeout audit risk M-1, this operator-triggered
+    write requires demo identity (`X-Demo-User-Email`) and records
+    `actor_type="USER"` / `actor_id=user.id` on every audit row it
+    appends (incident.created and, when an initial event is
+    supplied, incident.event.appended). Missing / unknown / inactive
+    users get 401 from `resolve_demo_user`. The service default may
+    remain SYSTEM for future non-HTTP callers (e.g. a cron tick),
+    but this HTTP route always passes USER.
+    """
     incident_id = request.id or ids.generate_incident_id()
     incident_audit_log_id = ids.generate_audit_log_id()
 
@@ -115,6 +125,8 @@ def create_incident(
         initial_event_id=initial_event_id,
         incident_audit_log_id=incident_audit_log_id,
         initial_event_audit_log_id=initial_event_audit_log_id,
+        actor_type="USER",
+        actor_id=user.id,
     )
 
     return IncidentCreateResponse(
@@ -162,6 +174,7 @@ def list_incidents(
 def append_event(
     incident_id: str,
     request: EventAppendRequest,
+    user: User = Depends(resolve_demo_user),
     session: Session = Depends(get_db_session),
 ) -> EventAppendResponse:
     """Append one event to an existing incident.
@@ -172,6 +185,12 @@ def append_event(
     `audit_logs` row (`event_name="incident.event.appended"`),
     both inside the request transaction. Existing events are
     never modified or deleted.
+
+    Per the M3 closeout audit risk M-1, this operator-triggered
+    write requires demo identity (`X-Demo-User-Email`) and records
+    `actor_type="USER"` / `actor_id=user.id` on the audit row.
+    Missing / unknown / inactive users get 401 from
+    `resolve_demo_user`.
 
     Raises `NotFoundError` (mapped to 404 by the app-level handler)
     when the incident does not exist.
@@ -187,6 +206,8 @@ def append_event(
         event_type=request.event_type,
         source_type=request.source_type,
         payload_json=request.payload_json,
+        actor_type="USER",
+        actor_id=user.id,
     )
     return EventAppendResponse(
         event=EventRead.model_validate(appended.event),
@@ -313,6 +334,7 @@ def run_recommendation(
 def transition_incident_status(
     incident_id: str,
     request: IncidentStatusTransitionRequest,
+    user: User = Depends(resolve_demo_user),
     session: Session = Depends(get_db_session),
 ) -> IncidentStatusTransitionResponse:
     """Transition an incident to a new status.
@@ -323,6 +345,10 @@ def transition_incident_status(
     the app-level handler maps to 409. Missing incident raises
     `NotFoundError` -> 404. Invalid `target_status` values fail at
     the schema layer with 422.
+
+    Per the M3 closeout audit risk M-1, this operator-triggered
+    write requires demo identity (`X-Demo-User-Email`) and records
+    `actor_type="USER"` / `actor_id=user.id` on the audit row.
     """
     audit_log_id = ids.generate_audit_log_id()
     transitioned = incidents_service.transition_incident_status(
@@ -331,6 +357,8 @@ def transition_incident_status(
         target_status=request.target_status,
         reason=request.reason,
         audit_log_id=audit_log_id,
+        actor_type="USER",
+        actor_id=user.id,
     )
     return IncidentStatusTransitionResponse(
         incident=IncidentRead.model_validate(transitioned.incident),
