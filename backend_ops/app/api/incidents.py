@@ -1,11 +1,14 @@
 """Operations API incident routes.
 
-M2.2 surface: `POST /ops/incidents` only.
+Surface as of M2.3:
+- `POST /ops/incidents`  — create incident (+ optional initial event,
+  + audit row(s)). M2.2.
+- `GET  /ops/incidents`  — list incidents with simple equality
+  filters for the Operator Console queue. M2.3.
 
-Routes deliberately stay thin — they generate IDs, call the
-`incidents_service`, and translate the returned ORM bundle into the
-`IncidentCreateResponse` schema. All business logic lives in the
-service layer; the FastAPI dependency
+Routes stay thin — they generate IDs, call `incidents_service`, and
+translate ORM rows into Pydantic response schemas. All business
+logic lives in the service layer; the FastAPI dependency
 (`backend_ops.app.db.dependencies.get_db_session`) owns transaction
 boundaries (commit on success, rollback on exception, close).
 
@@ -17,7 +20,7 @@ M2.7 work; until then the audit row records `actor_type="SYSTEM"`,
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.orm import Session
 
 from backend_ops.app.core import ids
@@ -25,7 +28,9 @@ from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.schemas.operations import (
     IncidentCreateRequest,
     IncidentCreateResponse,
+    IncidentListResponse,
     IncidentRead,
+    IncidentStatus,
 )
 from backend_ops.app.services import incidents as incidents_service
 
@@ -83,3 +88,29 @@ def create_incident(
         ),
         audit_log_ids=[row.id for row in created.audit_logs],
     )
+
+
+@router.get("", response_model=IncidentListResponse)
+def list_incidents(
+    organization_id: str | None = Query(default=None),
+    status: IncidentStatus | None = Query(default=None),
+    severity: str | None = Query(default=None),
+    incident_type: str | None = Query(default=None),
+    session: Session = Depends(get_db_session),
+) -> IncidentListResponse:
+    """Return the incident queue with simple equality filters.
+
+    Filters are AND-combined; a `None` filter is ignored. Ordering is
+    `created_at DESC, id ASC` (handled by the repo). Invalid `status`
+    values are rejected as 422 by FastAPI's `Literal` validation
+    before the request reaches the DB.
+    """
+    rows = incidents_service.list_incidents(
+        session,
+        organization_id=organization_id,
+        status=status,
+        severity=severity,
+        incident_type=incident_type,
+    )
+    items = [IncidentRead.model_validate(row) for row in rows]
+    return IncidentListResponse(items=items, count=len(items))

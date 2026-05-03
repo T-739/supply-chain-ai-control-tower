@@ -28,11 +28,27 @@ def list_all(
     *,
     organization_id: str | None = None,
     status: str | None = None,
+    severity: str | None = None,
+    incident_type: str | None = None,
 ) -> Sequence[Incident]:
+    """Read incidents with simple equality filters.
+
+    Ordering is deterministic: most recent first
+    (`created_at DESC`), then `id ASC` as a tiebreaker so two
+    incidents created in the same wall-clock millisecond still
+    appear in the same order on every call.
+
+    Pagination, text search, and joins are deferred to later
+    slices (M2.3 only needs the queue read).
+    """
     stmt = select(Incident)
     if organization_id is not None:
         stmt = stmt.where(Incident.organization_id == organization_id)
     if status is not None:
         stmt = stmt.where(Incident.status == status)
-    stmt = stmt.order_by(Incident.created_at.asc(), Incident.id.asc())
+    if severity is not None:
+        stmt = stmt.where(Incident.severity == severity)
+    if incident_type is not None:
+        stmt = stmt.where(Incident.incident_type == incident_type)
+    stmt = stmt.order_by(Incident.created_at.desc(), Incident.id.asc())
     return session.execute(stmt).scalars().all()

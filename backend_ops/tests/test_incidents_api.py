@@ -34,7 +34,7 @@ from __future__ import annotations
 
 import ast
 import importlib
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -533,3 +533,224 @@ def test_create_incident_requires_event_id_when_event_supplied() -> None:
             incident_audit_log_id="aud_bad_inc_002",
             initial_event_audit_log_id="aud_bad_evt_002",
         )
+
+
+# --- M2.3: GET /ops/incidents ---------------------------------------------
+
+
+def _orm_incident(
+    *,
+    id: str,
+    organization_id: str = "org_demo_control_tower",
+    incident_type: str = "stockout",
+    severity: str = "LOW",
+    status: str = "OPEN",
+    title: str | None = None,
+    created_offset_minutes: int = 0,
+) -> Incident:
+    """Build a fully-populated Incident ORM row for list tests.
+
+    Server defaults are set explicitly so `IncidentRead.model_validate`
+    succeeds without a DB flush.
+    """
+    base = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
+    ts = base + timedelta(minutes=created_offset_minutes)
+    inc = Incident(
+        id=id,
+        organization_id=organization_id,
+        title=title or f"Stockout {id}",
+        incident_type=incident_type,
+        severity=severity,
+        status=status,
+    )
+    inc.created_at = ts
+    inc.updated_at = ts
+    return inc
+
+
+def test_list_endpoint_returns_items_and_count(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sample = [
+        _orm_incident(id="inc_a", created_offset_minutes=10),
+        _orm_incident(id="inc_b", created_offset_minutes=5),
+    ]
+    captured: dict = {}
+
+    def _fake_list_all(session, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        captured["session"] = session
+        return sample
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.list_all", _fake_list_all
+    )
+
+    response = client.get("/ops/incidents")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["count"] == 2
+    assert [item["id"] for item in body["items"]] == ["inc_a", "inc_b"]
+    # No filters supplied, so the kwargs are all None.
+    assert captured == {
+        "organization_id": None,
+        "status": None,
+        "severity": None,
+        "incident_type": None,
+        "session": captured["session"],
+    }
+
+
+def test_list_endpoint_passes_all_filters(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    captured: dict = {}
+
+    def _fake_list_all(session, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.list_all", _fake_list_all
+    )
+
+    response = client.get(
+        "/ops/incidents",
+        params={
+            "organization_id": "org_demo_control_tower",
+            "status": "WAITING_HUMAN",
+            "severity": "HIGH",
+            "incident_type": "stockout",
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json() == {"items": [], "count": 0}
+    assert captured == {
+        "organization_id": "org_demo_control_tower",
+        "status": "WAITING_HUMAN",
+        "severity": "HIGH",
+        "incident_type": "stockout",
+    }
+
+
+def test_list_endpoint_empty_db(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.list_all",
+        lambda session, **_: [],
+    )
+    response = client.get("/ops/incidents")
+    assert response.status_code == 200
+    assert response.json() == {"items": [], "count": 0}
+
+
+def test_list_endpoint_invalid_status_returns_422(
+    client: TestClient,
+) -> None:
+    response = client.get("/ops/incidents", params={"status": "BAD_STATUS"})
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any("status" in str(d).lower() for d in detail)
+
+
+def test_list_endpoint_does_not_call_commit_or_rollback(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.list_all",
+        lambda session, **_: [],
+    )
+    response = client.get("/ops/incidents")
+    assert response.status_code == 200
+
+    session = fake_session_holder["session"]
+    # The dependency commits exactly once (clean exit). No rollbacks.
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+
+
+def test_list_service_passes_filters_to_repo(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Service-layer unit test: confirms `list_incidents` forwards
+    every filter to the repository unchanged.
+    """
+    captured: dict = {}
+
+    def _fake_list_all(session, **kwargs):  # type: ignore[no-untyped-def]
+        captured.update(kwargs)
+        return []
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.list_all", _fake_list_all
+    )
+
+    sentinel_session = object()
+    out = incidents_service.list_incidents(
+        sentinel_session,  # type: ignore[arg-type]
+        organization_id="org_x",
+        status="OPEN",
+        severity="LOW",
+        incident_type="stockout",
+    )
+    assert out == []
+    assert captured == {
+        "organization_id": "org_x",
+        "status": "OPEN",
+        "severity": "LOW",
+        "incident_type": "stockout",
+    }
+
+
+def test_repo_list_all_signature_supports_all_filters() -> None:
+    """The repo helper must accept the four M2.3 filter kwargs as
+    keyword-only parameters; a future slice that drops one would
+    silently break the route.
+    """
+    import inspect
+
+    from backend_ops.app.repositories import incidents as incidents_repo_mod
+
+    params = inspect.signature(incidents_repo_mod.list_all).parameters
+    for filter_name in (
+        "organization_id",
+        "status",
+        "severity",
+        "incident_type",
+    ):
+        assert filter_name in params, (
+            f"incidents_repo.list_all is missing filter {filter_name!r}"
+        )
+        assert params[filter_name].kind == inspect.Parameter.KEYWORD_ONLY
+
+
+def test_repo_list_all_orders_by_created_at_desc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """AST scan: the repository's `list_all` must order by
+    `created_at.desc()` so the queue shows most-recent-first.
+    """
+    import ast as _ast
+    from pathlib import Path as _Path
+
+    src = _Path(
+        __file__
+    ).resolve().parent.parent.joinpath(
+        "app", "repositories", "incidents.py"
+    ).read_text(encoding="utf-8")
+    tree = _ast.parse(src)
+    has_desc = any(
+        isinstance(node, _ast.Attribute)
+        and node.attr == "desc"
+        and isinstance(node.value, _ast.Attribute)
+        and node.value.attr == "created_at"
+        for node in _ast.walk(tree)
+    )
+    assert has_desc, (
+        "incidents_repo.list_all must order by Incident.created_at.desc()"
+    )

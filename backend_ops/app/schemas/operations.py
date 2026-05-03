@@ -128,3 +128,18 @@ class IncidentCreateResponse(BaseModel):
     incident: IncidentRead
     initial_event_id: str | None = None
     audit_log_ids: list[str]
+
+
+class IncidentListResponse(BaseModel):
+    """Response body for `GET /ops/incidents` (M2.3).
+
+    Carries the queue rows plus a count. Pagination is deferred —
+    the v0.1 demo dataset is small (≤ 10s of incidents at a time)
+    so a single-page response is acceptable. M4.1 will revisit
+    this if the Operator Console queue ever needs paging.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    items: list[IncidentRead]
+    count: int

@@ -71,6 +71,33 @@ def get_incident_or_raise(session: Session, incident_id: str) -> Incident:
     return incident
 
 
+def list_incidents(
+    session: Session,
+    *,
+    organization_id: str | None = None,
+    status: str | None = None,
+    severity: str | None = None,
+    incident_type: str | None = None,
+) -> list[Incident]:
+    """Return the incident queue ordered by most-recent-first.
+
+    Thin pass-through over `incidents_repo.list_all` so the route
+    layer keeps a service seam (matching the rest of the M2 design)
+    and so future filters (e.g. SLA-risk projection) have a single
+    place to grow. The repo enforces ordering; this function
+    materializes the result into a list.
+    """
+    return list(
+        incidents_repo.list_all(
+            session,
+            organization_id=organization_id,
+            status=status,
+            severity=severity,
+            incident_type=incident_type,
+        )
+    )
+
+
 @dataclass(frozen=True)
 class CreatedIncident:
     """Bundle returned by `create_incident`.
