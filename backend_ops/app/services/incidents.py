@@ -32,6 +32,7 @@ from backend_ops.app.models.operations import AuditLog, Event, Incident
 from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import incidents as incidents_repo
 from backend_ops.app.services import audit as audit_service
+from backend_ops.app.services import events as events_service
 
 
 def build_incident(
@@ -143,23 +144,6 @@ class CreatedIncident:
     audit_logs: tuple[AuditLog, ...]
 
 
-def _build_initial_event(
-    *,
-    event_id: str,
-    incident_id: str,
-    event_type: str,
-    source_type: str,
-    payload_json: dict[str, Any] | None,
-) -> Event:
-    return Event(
-        id=event_id,
-        incident_id=incident_id,
-        event_type=event_type,
-        source_type=source_type,
-        payload_json=payload_json,
-    )
-
-
 def create_incident(
     session: Session,
     *,
@@ -214,7 +198,7 @@ def create_incident(
                 "initial_event_audit_log_id is required when initial_event "
                 "is supplied"
             )
-        event_obj = _build_initial_event(
+        event_obj = events_service.build_event(
             event_id=initial_event_id,
             incident_id=incident_id,
             event_type=initial_event["event_type"],
@@ -249,7 +233,7 @@ def create_incident(
             incident_id=incident_id,
             actor_type=actor_type,
             actor_id=actor_id,
-            event_name="incident.event.appended",
+            event_name=events_service.EVENT_APPENDED_AUDIT_NAME,
             before_json=None,
             after_json={
                 "incident_id": incident_id,

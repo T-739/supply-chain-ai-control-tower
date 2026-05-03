@@ -1004,3 +1004,371 @@ def test_repo_events_list_for_incident_orders_by_received_at_asc() -> None:
         "events_repo.list_for_incident must order by "
         "Event.received_at.asc()"
     )
+
+
+# --- M2.5: POST /ops/incidents/{incident_id}/events -----------------------
+
+
+def test_append_event_route_is_registered() -> None:
+    from starlette.routing import Route
+
+    paths_methods = {
+        (route.path, m)
+        for route in app.routes
+        if isinstance(route, Route)
+        for m in (route.methods or set())
+    }
+    assert ("/ops/incidents/{incident_id}/events", "POST") in paths_methods
+
+
+def test_append_event_happy_path(
+    client: TestClient, fake_session_holder: dict
+) -> None:
+    # Pre-load an existing incident so get_incident_or_raise succeeds.
+    incident = _orm_incident(id="inc_append_001")
+
+    # Seed the FakeSession with the incident — but the dep override
+    # builds a new session on every request. So we patch
+    # `incidents_repo.get_by_id` instead of mutating session state.
+    import pytest as _pytest  # local alias to silence linter
+
+    with _pytest.MonkeyPatch.context() as mp:
+        mp.setattr(
+            "backend_ops.app.repositories.incidents.get_by_id",
+            lambda session, ident: (
+                incident if ident == "inc_append_001" else None
+            ),
+        )
+
+        response = client.post(
+            "/ops/incidents/inc_append_001/events",
+            json={
+                "id": "evt_append_001",
+                "event_type": "stockout.detected",
+                "source_type": "MOCK_CONNECTOR",
+                "payload_json": {"sku": "SKU-A", "available_qty": 0},
+            },
+        )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["event"]["id"] == "evt_append_001"
+    assert body["event"]["incident_id"] == "inc_append_001"
+    assert body["event"]["source_type"] == "MOCK_CONNECTOR"
+    assert body["event"]["payload_json"] == {
+        "sku": "SKU-A",
+        "available_qty": 0,
+    }
+    assert isinstance(body["audit_log_id"], str) and body["audit_log_id"]
+
+    # Verify exactly one event row + one audit row landed.
+    session = fake_session_holder["session"]
+    events = [o for o in session.added if isinstance(o, Event)]
+    audits = [o for o in session.added if isinstance(o, AuditLog)]
+    assert len(events) == 1
+    assert len(audits) == 1
+    assert events[0].id == "evt_append_001"
+    assert audits[0].event_name == "incident.event.appended"
+    assert audits[0].actor_type == "SYSTEM"
+    assert audits[0].before_json is None
+    assert audits[0].after_json["incident_id"] == "inc_append_001"
+    assert audits[0].after_json["event_id"] == "evt_append_001"
+    assert audits[0].after_json["event_type"] == "stockout.detected"
+    assert audits[0].after_json["source_type"] == "MOCK_CONNECTOR"
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+
+
+def test_append_event_generates_id_when_omitted(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_append_gen")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    response = client.post(
+        "/ops/incidents/inc_append_gen/events",
+        json={
+            "event_type": "stockout.detected",
+            "source_type": "MANUAL",
+        },
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["event"]["id"].startswith("evt_")
+    assert len(body["event"]["id"]) > len("evt_")
+
+
+def test_append_event_404_when_incident_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.post(
+        "/ops/incidents/inc_does_not_exist/events",
+        json={
+            "event_type": "stockout.detected",
+            "source_type": "MANUAL",
+        },
+    )
+    assert response.status_code == 404
+    assert "inc_does_not_exist" in response.json()["detail"]
+
+
+def test_append_event_invalid_source_type_returns_422(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/ops/incidents/inc_any/events",
+        json={
+            "event_type": "stockout.detected",
+            "source_type": "TELEPATHY",
+        },
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any("source_type" in str(d).lower() for d in detail)
+
+
+def test_append_event_extra_fields_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/ops/incidents/inc_any/events",
+        json={
+            "event_type": "stockout.detected",
+            "source_type": "MANUAL",
+            "rogue_field": True,
+        },
+    )
+    assert response.status_code == 422
+
+
+def test_append_event_missing_event_type_returns_422(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/ops/incidents/inc_any/events",
+        json={"source_type": "MANUAL"},
+    )
+    assert response.status_code == 422
+
+
+def test_append_event_404_path_does_not_double_commit(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.post(
+        "/ops/incidents/inc_x/events",
+        json={"event_type": "stockout.detected", "source_type": "MANUAL"},
+    )
+    assert response.status_code == 404
+    session = fake_session_holder["session"]
+    assert session.commit_count <= 1
+    assert session.closed is True
+
+
+# --- Service-level direct calls -------------------------------------------
+
+
+def test_events_service_append_event_direct(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Service-layer test: deterministic IDs, fake session, no HTTP."""
+    from backend_ops.app.services import events as events_service
+
+    incident = _orm_incident(id="inc_svc_append")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+
+    session = FakeSession()
+    appended = events_service.append_event(
+        session,
+        incident_id="inc_svc_append",
+        event_id="evt_svc_001",
+        audit_log_id="aud_svc_001",
+        event_type="stockout.detected",
+        source_type="MANUAL",
+        payload_json={"sku": "X"},
+    )
+
+    assert appended.event.id == "evt_svc_001"
+    assert appended.event.event_type == "stockout.detected"
+    assert appended.event.payload_json == {"sku": "X"}
+    assert appended.audit_log.id == "aud_svc_001"
+    assert appended.audit_log.event_name == "incident.event.appended"
+    # Service flushes once but never commits/rolls back.
+    assert session.flush_count == 1
+    assert session.commit_count == 0
+    assert session.rollback_count == 0
+
+
+def test_events_service_append_event_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend_ops.app.core.exceptions import NotFoundError
+    from backend_ops.app.services import events as events_service
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    session = FakeSession()
+    with pytest.raises(NotFoundError, match="inc_x"):
+        events_service.append_event(
+            session,
+            incident_id="inc_x",
+            event_id="evt_unused",
+            audit_log_id="aud_unused",
+            event_type="stockout.detected",
+            source_type="MANUAL",
+        )
+    # No event / audit row should have been added.
+    assert session.added == []
+
+
+def test_events_service_does_not_commit_or_rollback() -> None:
+    """AST scan over services/events.py."""
+    src = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "services" / "events.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    offenders: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in {
+            "commit", "rollback",
+        }:
+            offenders.append((node.lineno, node.attr))
+    assert not offenders, (
+        f"services/events.py must not call commit/rollback; "
+        f"found: {offenders}."
+    )
+
+
+def test_events_service_has_no_update_or_delete_helpers() -> None:
+    """The events service is append-only; AST scan asserts the
+    public surface contains no update / delete / remove helper.
+    """
+    src = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "services" / "events.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    public_names = {
+        node.name
+        for node in tree.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not node.name.startswith("_")
+    }
+    forbidden = {"update", "delete", "remove", "drop", "patch"}
+    leaked = sorted(n for n in public_names if n.lower() in forbidden)
+    assert not leaked, (
+        f"events service must be append-only; saw: {leaked}."
+    )
+
+
+def test_events_service_module_no_l1_imports_or_paths() -> None:
+    src = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "services" / "events.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    forbidden_top_levels = {"evaluation", "action_code_mapper", "data"}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                top = alias.name.split(".", 1)[0]
+                assert top not in forbidden_top_levels, (
+                    f"events.py imports forbidden L1 module {alias.name}"
+                )
+        elif isinstance(node, ast.ImportFrom):
+            if node.level and node.level > 0:
+                continue
+            if node.module is None:
+                continue
+            top = node.module.split(".", 1)[0]
+            assert top not in forbidden_top_levels, (
+                f"events.py imports forbidden L1 module {node.module}"
+            )
+    assert "data/cases" not in src, (
+        "events.py must not reference data/cases path"
+    )
+
+
+# --- Detail-after-append integration in fake-session land -----------------
+
+
+def test_detail_endpoint_reflects_newly_appended_events_via_repo_layer(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """End-to-end through the fake-session seam: append two events,
+    then GET the detail and confirm the events are returned in
+    received-time order.
+
+    The fake session does not maintain its own SELECT engine, so
+    we monkeypatch `events_repo.list_for_incident` to read from the
+    same `session.added` list the route writes to. This ensures the
+    detail and append paths share the same conceptual event store
+    even though the in-memory session is stateless across requests.
+    """
+    incident = _orm_incident(id="inc_loop_001")
+    appended_events: list[Event] = []
+
+    def _get_by_id(session, ident):  # type: ignore[no-untyped-def]
+        return incident if ident == "inc_loop_001" else None
+
+    def _events_for_incident(session, ident):  # type: ignore[no-untyped-def]
+        return [e for e in appended_events if e.incident_id == ident]
+
+    def _events_add(session, event):  # type: ignore[no-untyped-def]
+        appended_events.append(event)
+        session.add(event)
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id", _get_by_id
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        _events_for_incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.add", _events_add
+    )
+
+    # Append two events in order.
+    r1 = client.post(
+        "/ops/incidents/inc_loop_001/events",
+        json={
+            "id": "evt_loop_a",
+            "event_type": "stockout.detected",
+            "source_type": "MANUAL",
+        },
+    )
+    assert r1.status_code == 201
+    r2 = client.post(
+        "/ops/incidents/inc_loop_001/events",
+        json={
+            "id": "evt_loop_b",
+            "event_type": "stockout.confirmed",
+            "source_type": "MOCK_CONNECTOR",
+        },
+    )
+    assert r2.status_code == 201
+
+    # Now GET the detail.
+    detail = client.get("/ops/incidents/inc_loop_001")
+    assert detail.status_code == 200
+    body = detail.json()
+    assert body["incident"]["id"] == "inc_loop_001"
+    event_ids = [e["id"] for e in body["events"]]
+    assert event_ids == ["evt_loop_a", "evt_loop_b"]

@@ -1,19 +1,20 @@
 """Operations API incident routes.
 
-Surface as of M2.4:
-- `POST /ops/incidents`                — create incident (+ optional initial event,
-                                          + audit row(s)). M2.2.
-- `GET  /ops/incidents`                — queue list with simple equality filters. M2.3.
-- `GET  /ops/incidents/{incident_id}`  — incident detail + event history. M2.4.
+Surface as of M2.5:
+- `POST /ops/incidents`                          — create incident (+ optional initial
+                                                   event, + audit row(s)). M2.2.
+- `GET  /ops/incidents`                          — queue list with filters. M2.3.
+- `GET  /ops/incidents/{incident_id}`            — incident detail + events. M2.4.
+- `POST /ops/incidents/{incident_id}/events`     — append one event + audit row. M2.5.
 
-Routes stay thin — they generate IDs, call `incidents_service`, and
-translate ORM rows into Pydantic response schemas. All business
-logic lives in the service layer; the FastAPI dependency
+Routes stay thin — they generate IDs, call services, and translate
+ORM rows into Pydantic response schemas. All business logic lives
+in the service layer; the FastAPI dependency
 (`backend_ops.app.db.dependencies.get_db_session`) owns transaction
 boundaries (commit on success, rollback on exception, close).
 
 Per ADR-005, demo identity (`X-Demo-User-Email` → seeded user) is
-M2.7 work; until then the audit row records `actor_type="SYSTEM"`,
+M2.7 work; until then audit rows record `actor_type="SYSTEM"`,
 `actor_id=None`. M2.7 will resolve a real user and populate
 `actor_id`.
 """
@@ -26,6 +27,8 @@ from sqlalchemy.orm import Session
 from backend_ops.app.core import ids
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.schemas.operations import (
+    EventAppendRequest,
+    EventAppendResponse,
     EventRead,
     IncidentCreateRequest,
     IncidentCreateResponse,
@@ -34,6 +37,7 @@ from backend_ops.app.schemas.operations import (
     IncidentRead,
     IncidentStatus,
 )
+from backend_ops.app.services import events as events_service
 from backend_ops.app.services import incidents as incidents_service
 
 router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
@@ -116,6 +120,46 @@ def list_incidents(
     )
     items = [IncidentRead.model_validate(row) for row in rows]
     return IncidentListResponse(items=items, count=len(items))
+
+
+@router.post(
+    "/{incident_id}/events",
+    response_model=EventAppendResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def append_event(
+    incident_id: str,
+    request: EventAppendRequest,
+    session: Session = Depends(get_db_session),
+) -> EventAppendResponse:
+    """Append one event to an existing incident.
+
+    Per ADR-004, this is the dedicated long-term ingestion path
+    (mock webhooks, CSV / JSON importers, manual operator entries).
+    Each successful append writes one `events` row plus one
+    `audit_logs` row (`event_name="incident.event.appended"`),
+    both inside the request transaction. Existing events are
+    never modified or deleted.
+
+    Raises `NotFoundError` (mapped to 404 by the app-level handler)
+    when the incident does not exist.
+    """
+    event_id = request.id or ids.generate_event_id()
+    audit_log_id = ids.generate_audit_log_id()
+
+    appended = events_service.append_event(
+        session,
+        incident_id=incident_id,
+        event_id=event_id,
+        audit_log_id=audit_log_id,
+        event_type=request.event_type,
+        source_type=request.source_type,
+        payload_json=request.payload_json,
+    )
+    return EventAppendResponse(
+        event=EventRead.model_validate(appended.event),
+        audit_log_id=appended.audit_log.id,
+    )
 
 
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)

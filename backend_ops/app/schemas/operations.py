@@ -160,3 +160,27 @@ class IncidentDetailResponse(BaseModel):
 
     incident: IncidentRead
     events: list[EventRead]
+
+
+class EventAppendRequest(_WriteModel):
+    """Body for `POST /ops/incidents/{incident_id}/events` (M2.5).
+
+    Same shape as `InitialEventCreateRequest` (used inline by the
+    create-incident path). The two are kept distinct so M2.5 can
+    evolve the dedicated append endpoint independently if a future
+    importer (M6.3 / M6.4) needs a different surface.
+    """
+
+    id: str | None = None
+    event_type: str = Field(min_length=1, max_length=64)
+    source_type: EventSourceType
+    payload_json: dict[str, Any] | None = None
+
+
+class EventAppendResponse(BaseModel):
+    """Response body for `POST /ops/incidents/{incident_id}/events`."""
+
+    model_config = ConfigDict(frozen=True)
+
+    event: EventRead
+    audit_log_id: str
