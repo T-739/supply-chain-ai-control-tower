@@ -14,25 +14,43 @@ M2.2 adds:
 
 ID generation lives in `backend_ops.app.core.ids`. Routes generate
 IDs and pass them in; services accept explicit IDs so tests stay
-deterministic. M2.6 owns lifecycle transitions
-(`OPEN → WAITING_HUMAN → ACTION_SUBMITTED → RESOLVED → CLOSED`);
-this module deliberately does not implement them yet.
+deterministic. M2.6 adds lifecycle transitions through
+`transition_incident_status`; the only allowed incident mutation is
+status + updated_at.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy.orm import Session
 
-from backend_ops.app.core.exceptions import NotFoundError
+from backend_ops.app.core.exceptions import ConflictError, NotFoundError
 from backend_ops.app.models.operations import AuditLog, Event, Incident
 from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import incidents as incidents_repo
 from backend_ops.app.services import audit as audit_service
 from backend_ops.app.services import events as events_service
+
+STATUS_TRANSITIONED_AUDIT_NAME = "incident.status.transitioned"
+
+# Strict v0.1 lifecycle graph. RFC §10.4 lists five statuses:
+# OPEN, WAITING_HUMAN, ACTION_SUBMITTED, RESOLVED, CLOSED. The
+# transitions below are a deliberate subset — no auto-reopens, no
+# direct OPEN → CLOSED, no skip from WAITING_HUMAN to CLOSED. Every
+# attempted transition outside this graph raises `ConflictError`,
+# which the M2.4 error handler maps to 409. Same-status transitions
+# are also rejected to keep the audit trail meaningful.
+ALLOWED_INCIDENT_TRANSITIONS: dict[str, frozenset[str]] = {
+    "OPEN": frozenset({"WAITING_HUMAN", "RESOLVED"}),
+    "WAITING_HUMAN": frozenset({"ACTION_SUBMITTED", "RESOLVED"}),
+    "ACTION_SUBMITTED": frozenset({"RESOLVED"}),
+    "RESOLVED": frozenset({"CLOSED"}),
+    # Terminal: CLOSED has no outgoing transitions in v0.1.
+    "CLOSED": frozenset(),
+}
 
 
 def build_incident(
@@ -254,3 +272,109 @@ def create_incident(
         initial_event=event_obj,
         audit_logs=tuple(audit_rows),
     )
+
+
+# --- M2.6: status transition ----------------------------------------------
+
+
+@dataclass(frozen=True)
+class TransitionedIncident:
+    """Bundle returned by `transition_incident_status`."""
+
+    incident: Incident
+    audit_log: AuditLog
+
+
+def _utc_now() -> datetime:
+    """Tiny UTC-now seam.
+
+    Path P (operational) code is allowed to read wall-clock time, but
+    routing it through one helper keeps tests deterministic via
+    monkeypatch. Path C / research code must NOT use this helper.
+    """
+    return datetime.now(timezone.utc)
+
+
+def _validate_transition(current: str, target: str) -> None:
+    """Raise `ConflictError` for any transition outside the M2.6
+    graph (including same-status no-ops)."""
+    if current == target:
+        raise ConflictError(
+            f"incident already in status {current!r}; "
+            "same-status transitions are not allowed"
+        )
+    allowed = ALLOWED_INCIDENT_TRANSITIONS.get(current, frozenset())
+    if target not in allowed:
+        raise ConflictError(
+            f"transition {current!r} -> {target!r} is not allowed"
+        )
+
+
+def transition_incident_status(
+    session: Session,
+    *,
+    incident_id: str,
+    target_status: str,
+    audit_log_id: str,
+    reason: str | None = None,
+    actor_type: str = "SYSTEM",
+    actor_id: str | None = None,
+    now: datetime | None = None,
+) -> TransitionedIncident:
+    """Transition an incident to `target_status` and audit it.
+
+    Writes:
+    - one in-place mutation of the incident's `status` and
+      `updated_at` (via `incidents_repo.set_status`),
+    - one new `audit_logs` row with
+      `event_name="incident.status.transitioned"`.
+
+    Raises:
+    - `NotFoundError` if the incident does not exist (-> 404).
+    - `ConflictError` for same-status or otherwise illegal
+      transitions (-> 409).
+
+    Does not commit / rollback. Existing events and audit rows are
+    never modified or deleted.
+    """
+    incident = get_incident_or_raise(session, incident_id)
+
+    previous_status = incident.status
+    _validate_transition(previous_status, target_status)
+
+    previous_updated_at = incident.updated_at
+    new_updated = now or _utc_now()
+
+    incidents_repo.set_status(
+        session,
+        incident,
+        target_status=target_status,
+        updated_at=new_updated,
+    )
+
+    audit_log = audit_service.append_audit_log(
+        session,
+        audit_log_id=audit_log_id,
+        incident_id=incident_id,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        event_name=STATUS_TRANSITIONED_AUDIT_NAME,
+        before_json={
+            "incident_id": incident_id,
+            "status": previous_status,
+            "updated_at": (
+                previous_updated_at.isoformat()
+                if previous_updated_at is not None
+                else None
+            ),
+        },
+        after_json={
+            "incident_id": incident_id,
+            "previous_status": previous_status,
+            "target_status": target_status,
+            "reason": reason,
+        },
+    )
+
+    session.flush()
+    return TransitionedIncident(incident=incident, audit_log=audit_log)

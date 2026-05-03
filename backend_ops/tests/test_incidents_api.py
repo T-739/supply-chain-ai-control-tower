@@ -1308,6 +1308,459 @@ def test_events_service_module_no_l1_imports_or_paths() -> None:
 # --- Detail-after-append integration in fake-session land -----------------
 
 
+# --- M2.6: status transition ---------------------------------------------
+
+
+_FIXED_TRANSITION_TIME = datetime(2026, 5, 3, 9, 30, 0, tzinfo=timezone.utc)
+
+
+def test_status_transition_route_is_registered() -> None:
+    from starlette.routing import Route
+
+    paths_methods = {
+        (route.path, m)
+        for route in app.routes
+        if isinstance(route, Route)
+        for m in (route.methods or set())
+    }
+    assert (
+        "/ops/incidents/{incident_id}/status-transition",
+        "POST",
+    ) in paths_methods
+
+
+def _patch_now(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Pin the service-level `_utc_now` so audit timestamps and
+    `incident.updated_at` are deterministic in tests."""
+    monkeypatch.setattr(
+        "backend_ops.app.services.incidents._utc_now",
+        lambda: _FIXED_TRANSITION_TIME,
+    )
+
+
+def test_status_transition_happy_path_open_to_waiting_human(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _orm_incident(id="inc_tx_001", status="OPEN")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident if ident == "inc_tx_001" else None,
+    )
+    _patch_now(monkeypatch)
+
+    response = client.post(
+        "/ops/incidents/inc_tx_001/status-transition",
+        json={
+            "target_status": "WAITING_HUMAN",
+            "reason": "needs operator review",
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["incident"]["id"] == "inc_tx_001"
+    assert body["incident"]["status"] == "WAITING_HUMAN"
+    assert body["audit_log_id"].startswith("aud_")
+
+    # The incident instance was mutated in place.
+    assert incident.status == "WAITING_HUMAN"
+    assert incident.updated_at == _FIXED_TRANSITION_TIME
+
+    session = fake_session_holder["session"]
+    audits = [o for o in session.added if isinstance(o, AuditLog)]
+    events = [o for o in session.added if isinstance(o, Event)]
+    incidents = [o for o in session.added if isinstance(o, Incident)]
+    # Exactly one audit row added; no new event; no new incident.
+    assert len(audits) == 1
+    assert len(events) == 0
+    assert len(incidents) == 0
+    audit = audits[0]
+    assert audit.event_name == "incident.status.transitioned"
+    assert audit.actor_type == "SYSTEM"
+    assert audit.before_json == {
+        "incident_id": "inc_tx_001",
+        "status": "OPEN",
+        "updated_at": _orm_incident(
+            id="inc_tx_001", status="OPEN"
+        ).updated_at.isoformat(),
+    }
+    assert audit.after_json == {
+        "incident_id": "inc_tx_001",
+        "previous_status": "OPEN",
+        "target_status": "WAITING_HUMAN",
+        "reason": "needs operator review",
+    }
+    # Dependency commits exactly once on clean exit.
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+
+
+@pytest.mark.parametrize(
+    "current,target",
+    [
+        ("OPEN", "WAITING_HUMAN"),
+        ("OPEN", "RESOLVED"),
+        ("WAITING_HUMAN", "ACTION_SUBMITTED"),
+        ("WAITING_HUMAN", "RESOLVED"),
+        ("ACTION_SUBMITTED", "RESOLVED"),
+        ("RESOLVED", "CLOSED"),
+    ],
+)
+def test_status_transition_all_legal_edges(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    current: str,
+    target: str,
+) -> None:
+    incident = _orm_incident(id=f"inc_edge_{current}", status=current)
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    _patch_now(monkeypatch)
+
+    response = client.post(
+        f"/ops/incidents/{incident.id}/status-transition",
+        json={"target_status": target},
+    )
+    assert response.status_code == 200, response.text
+    assert incident.status == target
+
+
+@pytest.mark.parametrize(
+    "current,target",
+    [
+        # Illegal jumps:
+        ("OPEN", "ACTION_SUBMITTED"),
+        ("OPEN", "CLOSED"),
+        ("WAITING_HUMAN", "CLOSED"),
+        ("ACTION_SUBMITTED", "CLOSED"),
+        # Backwards transitions:
+        ("WAITING_HUMAN", "OPEN"),
+        ("RESOLVED", "WAITING_HUMAN"),
+        # CLOSED is terminal:
+        ("CLOSED", "RESOLVED"),
+        ("CLOSED", "OPEN"),
+    ],
+)
+def test_status_transition_illegal_returns_409(
+    client: TestClient,
+    monkeypatch: pytest.MonkeyPatch,
+    current: str,
+    target: str,
+) -> None:
+    incident = _orm_incident(id="inc_illegal", status=current)
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    response = client.post(
+        "/ops/incidents/inc_illegal/status-transition",
+        json={"target_status": target},
+    )
+    assert response.status_code == 409, response.text
+    body = response.json()
+    assert "not allowed" in body["detail"]
+    # Status must NOT have changed.
+    assert incident.status == current
+
+
+def test_status_transition_same_status_returns_409(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_same_status", status="OPEN")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    response = client.post(
+        "/ops/incidents/inc_same_status/status-transition",
+        json={"target_status": "OPEN"},
+    )
+    assert response.status_code == 409
+    assert "same-status" in response.json()["detail"]
+    assert incident.status == "OPEN"
+
+
+def test_status_transition_404_when_incident_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.post(
+        "/ops/incidents/inc_does_not_exist/status-transition",
+        json={"target_status": "WAITING_HUMAN"},
+    )
+    assert response.status_code == 404
+    assert "inc_does_not_exist" in response.json()["detail"]
+
+
+def test_status_transition_invalid_target_status_returns_422(
+    client: TestClient,
+) -> None:
+    response = client.post(
+        "/ops/incidents/inc_any/status-transition",
+        json={"target_status": "BOGUS_STATUS"},
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any("target_status" in str(d).lower() for d in detail)
+
+
+def test_status_transition_extra_fields_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/ops/incidents/inc_any/status-transition",
+        json={"target_status": "RESOLVED", "rogue": True},
+    )
+    assert response.status_code == 422
+
+
+def test_status_transition_reason_optional(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_no_reason", status="OPEN")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    _patch_now(monkeypatch)
+
+    response = client.post(
+        "/ops/incidents/inc_no_reason/status-transition",
+        json={"target_status": "WAITING_HUMAN"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["incident"]["status"] == "WAITING_HUMAN"
+
+
+# --- Service-level direct calls -------------------------------------------
+
+
+def test_transition_service_returns_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _orm_incident(id="inc_svc_tx", status="OPEN")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+
+    session = FakeSession()
+    transitioned = incidents_service.transition_incident_status(
+        session,
+        incident_id="inc_svc_tx",
+        target_status="WAITING_HUMAN",
+        audit_log_id="aud_svc_tx_001",
+        reason="ops attention",
+        now=_FIXED_TRANSITION_TIME,
+    )
+
+    assert transitioned.incident is incident
+    assert incident.status == "WAITING_HUMAN"
+    assert incident.updated_at == _FIXED_TRANSITION_TIME
+    assert transitioned.audit_log.id == "aud_svc_tx_001"
+    assert transitioned.audit_log.event_name == "incident.status.transitioned"
+    # Service flushed once but never committed.
+    assert session.flush_count == 1
+    assert session.commit_count == 0
+    assert session.rollback_count == 0
+
+
+def test_transition_service_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend_ops.app.core.exceptions import NotFoundError
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    session = FakeSession()
+    with pytest.raises(NotFoundError, match="inc_x"):
+        incidents_service.transition_incident_status(
+            session,
+            incident_id="inc_x",
+            target_status="WAITING_HUMAN",
+            audit_log_id="aud_unused",
+        )
+    assert session.added == []
+
+
+def test_transition_service_raises_conflict_for_illegal_transition(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend_ops.app.core.exceptions import ConflictError
+
+    incident = _orm_incident(id="inc_bad_tx", status="OPEN")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    session = FakeSession()
+    with pytest.raises(ConflictError, match="not allowed"):
+        incidents_service.transition_incident_status(
+            session,
+            incident_id="inc_bad_tx",
+            target_status="CLOSED",
+            audit_log_id="aud_unused",
+        )
+    # No mutation, no audit row.
+    assert incident.status == "OPEN"
+    assert session.added == []
+
+
+def test_allowed_transitions_graph_is_v0_1_strict() -> None:
+    """Lock the v0.1 transition graph against accidental edits.
+
+    Any later slice that loosens or tightens this graph must update
+    this test in the same PR — the graph encodes the demo's
+    governance contract.
+    """
+    from backend_ops.app.services.incidents import (
+        ALLOWED_INCIDENT_TRANSITIONS,
+    )
+
+    expected = {
+        "OPEN": frozenset({"WAITING_HUMAN", "RESOLVED"}),
+        "WAITING_HUMAN": frozenset({"ACTION_SUBMITTED", "RESOLVED"}),
+        "ACTION_SUBMITTED": frozenset({"RESOLVED"}),
+        "RESOLVED": frozenset({"CLOSED"}),
+        "CLOSED": frozenset(),
+    }
+    assert ALLOWED_INCIDENT_TRANSITIONS == expected
+
+
+# --- Repository surface invariants ----------------------------------------
+
+
+def test_incidents_repo_only_new_mutator_is_set_status() -> None:
+    """The only mutating helper across `repositories/` belongs to
+    `incidents.set_status`. Append-only repos keep zero mutators.
+    """
+    import importlib as _importlib
+
+    mut_keywords = {"update", "delete", "remove", "drop", "patch", "set"}
+
+    incidents_mod = _importlib.import_module(
+        "backend_ops.app.repositories.incidents"
+    )
+    incidents_src = open(incidents_mod.__file__, encoding="utf-8").read()
+    incidents_tree = ast.parse(incidents_src)
+    incidents_public = {
+        n.name
+        for n in incidents_tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not n.name.startswith("_")
+    }
+    mutating_in_incidents = sorted(
+        n
+        for n in incidents_public
+        if any(n.lower().startswith(k) or n.lower() == k for k in mut_keywords)
+    )
+    assert mutating_in_incidents == ["set_status"], (
+        "incidents repo must expose exactly one mutator (set_status); "
+        f"saw mutators: {mutating_in_incidents}; full surface: "
+        f"{sorted(incidents_public)}."
+    )
+
+    for module_name in (
+        "backend_ops.app.repositories.events",
+        "backend_ops.app.repositories.audit_logs",
+        "backend_ops.app.repositories.human_decisions",
+    ):
+        mod = _importlib.import_module(module_name)
+        tree = ast.parse(open(mod.__file__, encoding="utf-8").read())
+        names = {
+            n.name
+            for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not n.name.startswith("_")
+        }
+        offenders = sorted(
+            n
+            for n in names
+            if any(
+                n.lower().startswith(k) or n.lower() == k for k in mut_keywords
+            )
+        )
+        assert not offenders, (
+            f"{module_name} must remain append-only; saw: {offenders}."
+        )
+
+
+def test_set_status_does_not_call_commit_or_rollback() -> None:
+    src = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "repositories" / "incidents.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    offenders: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in {
+            "commit", "rollback",
+        }:
+            offenders.append((node.lineno, node.attr))
+    assert not offenders, (
+        f"incidents repo must not call commit/rollback; "
+        f"found: {offenders}."
+    )
+
+
+def test_transition_service_does_not_call_commit_or_rollback() -> None:
+    src = (
+        Path(__file__).resolve().parent.parent
+        / "app" / "services" / "incidents.py"
+    ).read_text(encoding="utf-8")
+    tree = ast.parse(src)
+    offenders: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr in {
+            "commit", "rollback",
+        }:
+            offenders.append((node.lineno, node.attr))
+    assert not offenders, (
+        f"services/incidents.py must not call commit/rollback; "
+        f"found: {offenders}."
+    )
+
+
+def test_no_l1_imports_in_m2_6_changed_files() -> None:
+    forbidden_top_levels = {"evaluation", "action_code_mapper", "data"}
+    for rel in (
+        Path("app") / "repositories" / "incidents.py",
+        Path("app") / "services" / "incidents.py",
+        Path("app") / "schemas" / "operations.py",
+        Path("app") / "api" / "incidents.py",
+    ):
+        path = Path(__file__).resolve().parent.parent / rel
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    assert top not in forbidden_top_levels, (
+                        f"{rel} imports forbidden L1 module {alias.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                if node.level and node.level > 0:
+                    continue
+                if node.module is None:
+                    continue
+                top = node.module.split(".", 1)[0]
+                assert top not in forbidden_top_levels, (
+                    f"{rel} imports forbidden L1 module {node.module}"
+                )
+
+
+# --- Detail integration ---------------------------------------------------
+
+
 def test_detail_endpoint_reflects_newly_appended_events_via_repo_layer(
     client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

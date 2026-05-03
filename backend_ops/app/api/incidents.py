@@ -1,11 +1,16 @@
 """Operations API incident routes.
 
-Surface as of M2.5:
-- `POST /ops/incidents`                          — create incident (+ optional initial
-                                                   event, + audit row(s)). M2.2.
-- `GET  /ops/incidents`                          — queue list with filters. M2.3.
-- `GET  /ops/incidents/{incident_id}`            — incident detail + events. M2.4.
-- `POST /ops/incidents/{incident_id}/events`     — append one event + audit row. M2.5.
+Surface as of M2.6:
+- `POST /ops/incidents`                                    — create incident (+ optional
+                                                              initial event, + audit
+                                                              row(s)). M2.2.
+- `GET  /ops/incidents`                                    — queue list with filters. M2.3.
+- `GET  /ops/incidents/{incident_id}`                      — incident detail + events. M2.4.
+- `POST /ops/incidents/{incident_id}/events`               — append one event + audit
+                                                              row. M2.5.
+- `POST /ops/incidents/{incident_id}/status-transition`    — transition status; bumps
+                                                              `updated_at` and appends
+                                                              one audit row. M2.6.
 
 Routes stay thin — they generate IDs, call services, and translate
 ORM rows into Pydantic response schemas. All business logic lives
@@ -36,6 +41,8 @@ from backend_ops.app.schemas.operations import (
     IncidentListResponse,
     IncidentRead,
     IncidentStatus,
+    IncidentStatusTransitionRequest,
+    IncidentStatusTransitionResponse,
 )
 from backend_ops.app.services import events as events_service
 from backend_ops.app.services import incidents as incidents_service
@@ -159,6 +166,38 @@ def append_event(
     return EventAppendResponse(
         event=EventRead.model_validate(appended.event),
         audit_log_id=appended.audit_log.id,
+    )
+
+
+@router.post(
+    "/{incident_id}/status-transition",
+    response_model=IncidentStatusTransitionResponse,
+)
+def transition_incident_status(
+    incident_id: str,
+    request: IncidentStatusTransitionRequest,
+    session: Session = Depends(get_db_session),
+) -> IncidentStatusTransitionResponse:
+    """Transition an incident to a new status.
+
+    Legal v0.1 transitions are defined in
+    `services.incidents.ALLOWED_INCIDENT_TRANSITIONS`. Same-status
+    or otherwise-illegal transitions raise `ConflictError`, which
+    the app-level handler maps to 409. Missing incident raises
+    `NotFoundError` -> 404. Invalid `target_status` values fail at
+    the schema layer with 422.
+    """
+    audit_log_id = ids.generate_audit_log_id()
+    transitioned = incidents_service.transition_incident_status(
+        session,
+        incident_id=incident_id,
+        target_status=request.target_status,
+        reason=request.reason,
+        audit_log_id=audit_log_id,
+    )
+    return IncidentStatusTransitionResponse(
+        incident=IncidentRead.model_validate(transitioned.incident),
+        audit_log_id=transitioned.audit_log.id,
     )
 
 

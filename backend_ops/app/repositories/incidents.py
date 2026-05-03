@@ -1,12 +1,22 @@
-"""Incident repository — insert / read only in this slice.
+"""Incident repository — insert / read / status-only update.
 
-M2.6 will own status-transition writes; this module deliberately does
-not expose update or delete helpers. Repositories never commit.
+Per `PRODUCTIZATION_BOUNDARY.md` §4 the operations evidence tables
+(`events`, `audit_logs`, `human_decisions`) are append-only and have
+no update / delete helpers anywhere in this package. Incidents are
+the lone exception: M2.6 lifecycle transitions need a single,
+narrowly-scoped mutation surface (`set_status`) that rewrites only
+`status` and `updated_at`. No generic `update_incident` helper
+exists or should be added — wider mutation belongs in a future
+slice that owns its own ADR.
+
+Repositories never commit or roll back; the request-time DB
+dependency owns transaction boundaries.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import datetime
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -52,3 +62,25 @@ def list_all(
         stmt = stmt.where(Incident.incident_type == incident_type)
     stmt = stmt.order_by(Incident.created_at.desc(), Incident.id.asc())
     return session.execute(stmt).scalars().all()
+
+
+def set_status(
+    session: Session,
+    incident: Incident,
+    *,
+    target_status: str,
+    updated_at: datetime,
+) -> Incident:
+    """Mutate `incident.status` and `incident.updated_at` only.
+
+    The single allowed mutation helper for `incidents`. This helper
+    deliberately does NOT touch any other column and does not return
+    a fresh ORM instance — the caller already holds the row from
+    `get_by_id` / `get_incident_or_raise`. Callers are responsible
+    for validating the transition (`services/incidents.py` enforces
+    the legal graph) and for providing a UTC timestamp. The
+    surrounding FastAPI dependency owns commit / rollback.
+    """
+    incident.status = target_status
+    incident.updated_at = updated_at
+    return incident

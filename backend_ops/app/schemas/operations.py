@@ -184,3 +184,29 @@ class EventAppendResponse(BaseModel):
 
     event: EventRead
     audit_log_id: str
+
+
+class IncidentStatusTransitionRequest(_WriteModel):
+    """Body for `POST /ops/incidents/{incident_id}/status-transition`
+    (M2.6).
+
+    `target_status` is constrained to the existing `IncidentStatus`
+    Literal so invalid values fail at the schema layer with 422
+    before any DB IO. The legal transition graph
+    (`services/incidents.ALLOWED_INCIDENT_TRANSITIONS`) is enforced
+    by the service and surfaces as 409 for illegal transitions.
+    `reason` is optional but, when supplied, lands in the audit
+    row's `after_json.reason`.
+    """
+
+    target_status: IncidentStatus
+    reason: str | None = None
+
+
+class IncidentStatusTransitionResponse(BaseModel):
+    """Response body for the status-transition endpoint."""
+
+    model_config = ConfigDict(frozen=True)
+
+    incident: IncidentRead
+    audit_log_id: str

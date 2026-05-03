@@ -152,15 +152,17 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/ops/incidents",
         "/ops/incidents/{incident_id}",
         "/ops/incidents/{incident_id}/events",
+        "/ops/incidents/{incident_id}/status-transition",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )
 
 
 def test_only_expected_write_methods_on_app() -> None:
-    """M2.5 POST surface:
+    """M2.6 POST surface:
        - POST /ops/incidents
        - POST /ops/incidents/{incident_id}/events
+       - POST /ops/incidents/{incident_id}/status-transition
 
     PUT / PATCH / DELETE remain forbidden across `backend_ops` until
     a future slice both needs one and updates this test in the same
@@ -179,6 +181,7 @@ def test_only_expected_write_methods_on_app() -> None:
     assert observed_writes == {
         ("/ops/incidents", "POST"),
         ("/ops/incidents/{incident_id}/events", "POST"),
+        ("/ops/incidents/{incident_id}/status-transition", "POST"),
     }, (
         f"unexpected POST surface: {sorted(observed_writes)}"
     )
