@@ -191,8 +191,11 @@ def test_append_audit_log_rejects_empty_event_name() -> None:
     assert session.added == []
 
 
-def test_no_new_routes_registered_beyond_health() -> None:
-    """Only the M1 health route may exist; no business routes added in M2.1.
+def test_route_surface_matches_m2_2_expectation() -> None:
+    """The M2.2 product surface is exactly:
+
+    - GET  /ops/health     (M1 health)
+    - POST /ops/incidents  (M2.2 create incident)
 
     FastAPI's built-in `/docs`, `/redoc`, `/openapi.json`, and
     `/docs/oauth2-redirect` routes are filtered out — they are framework
@@ -214,20 +217,23 @@ def test_no_new_routes_registered_beyond_health() -> None:
                 if method in business_methods:
                     paths_methods.add((route.path, method))
 
-    assert paths_methods == {("/ops/health", "GET")}, (
-        "M2.1 must not register any route beyond GET /ops/health; "
-        f"saw: {sorted(paths_methods)}"
+    expected = {
+        ("/ops/health", "GET"),
+        ("/ops/incidents", "POST"),
+    }
+    assert paths_methods == expected, (
+        "M2.2 product route surface must be exactly "
+        f"{sorted(expected)}; saw: {sorted(paths_methods)}"
     )
 
-    # No write methods anywhere, even on framework paths (defense in
-    # depth — the existing test_health.py also asserts this).
-    write_methods = {"POST", "PUT", "PATCH", "DELETE"}
-    write_routes: set[tuple[str, str]] = set()
+    # No PUT / PATCH / DELETE anywhere.
+    forbidden = {"PUT", "PATCH", "DELETE"}
+    illegal: set[tuple[str, str]] = set()
     for route in app.routes:
         if isinstance(route, Route):
             for method in route.methods or set():
-                if method in write_methods:
-                    write_routes.add((route.path, method))
-    assert not write_routes, (
-        f"M2.1 must not register any write route; saw: {sorted(write_routes)}"
+                if method in forbidden:
+                    illegal.add((route.path, method))
+    assert not illegal, (
+        f"backend_ops must not register PUT/PATCH/DELETE; saw: {sorted(illegal)}"
     )

@@ -1,37 +1,37 @@
-"""Incident service — foundation for M2.2 onward.
+"""Incident service.
 
-This slice (M2.1) provides the seam later milestones plug HTTP
-routes into:
-
-- `get_incident_or_raise` — lookup + `NotFoundError` for the future
-  `GET /ops/incidents/{id}` and any service that needs to assert an
-  incident exists before writing children.
+M2.1 foundation:
+- `get_incident_or_raise` — lookup + `NotFoundError` for future
+  detail / append-event services.
 - `build_incident` — pure constructor that produces an `Incident`
-  ORM instance from explicit inputs (no DB IO). The caller hands
-  the result to the repository / session.
+  ORM instance from explicit inputs (no DB IO).
 
-The service does not commit; transaction boundaries belong to the
-FastAPI dependency. The service does not auto-generate IDs; v0.1
-prefers explicit, deterministic IDs (matching the seed pattern in
-`backend_ops/app/seed/demo_seed.py`) so re-runs and tests are
-reproducible. UUID generation, if introduced later, will be isolated
-in a single helper and called by routes — not by services — so the
-service layer remains deterministic.
+M2.2 adds:
+- `create_incident` — writes an incident + an optional initial
+  event + the matching audit row(s) via the repository layer in a
+  single session. Does NOT commit / rollback (the FastAPI
+  dependency owns transaction boundaries).
 
-M2.6 owns lifecycle transitions (`OPEN → WAITING_HUMAN →
-ACTION_SUBMITTED → RESOLVED → CLOSED`). This module deliberately
-does not implement them yet.
+ID generation lives in `backend_ops.app.core.ids`. Routes generate
+IDs and pass them in; services accept explicit IDs so tests stay
+deterministic. M2.6 owns lifecycle transitions
+(`OPEN → WAITING_HUMAN → ACTION_SUBMITTED → RESOLVED → CLOSED`);
+this module deliberately does not implement them yet.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy.orm import Session
 
 from backend_ops.app.core.exceptions import NotFoundError
-from backend_ops.app.models.operations import Incident
+from backend_ops.app.models.operations import AuditLog, Event, Incident
+from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import incidents as incidents_repo
+from backend_ops.app.services import audit as audit_service
 
 
 def build_incident(
@@ -69,3 +69,147 @@ def get_incident_or_raise(session: Session, incident_id: str) -> Incident:
     if incident is None:
         raise NotFoundError(f"incident {incident_id!r} not found")
     return incident
+
+
+@dataclass(frozen=True)
+class CreatedIncident:
+    """Bundle returned by `create_incident`.
+
+    Carries the incident ORM row (post-flush so server defaults are
+    populated), the optional initial event, and the audit rows the
+    operation appended. The route translates this into an
+    `IncidentCreateResponse`.
+    """
+
+    incident: Incident
+    initial_event: Event | None
+    audit_logs: tuple[AuditLog, ...]
+
+
+def _build_initial_event(
+    *,
+    event_id: str,
+    incident_id: str,
+    event_type: str,
+    source_type: str,
+    payload_json: dict[str, Any] | None,
+) -> Event:
+    return Event(
+        id=event_id,
+        incident_id=incident_id,
+        event_type=event_type,
+        source_type=source_type,
+        payload_json=payload_json,
+    )
+
+
+def create_incident(
+    session: Session,
+    *,
+    incident_id: str,
+    organization_id: str,
+    title: str,
+    incident_type: str,
+    severity: str,
+    status: str = "OPEN",
+    network_id: str | None = None,
+    sla_deadline_at: datetime | None = None,
+    initial_event: dict[str, Any] | None = None,
+    initial_event_id: str | None = None,
+    incident_audit_log_id: str,
+    initial_event_audit_log_id: str | None = None,
+    actor_type: str = "SYSTEM",
+    actor_id: str | None = None,
+) -> CreatedIncident:
+    """Persist an incident, an optional initial event, and audit rows.
+
+    Per ADR-004, when an initial event is supplied the service writes
+    two distinct `audit_logs` rows so the M2.4 audit timeline can
+    render incident creation and the initial event as separate
+    rows. When no initial event is supplied, exactly one audit row
+    (`incident.created`) is written.
+
+    The session is flushed once at the end so that server-default
+    timestamps (`created_at`, `updated_at`, `received_at`) populate
+    on the returned ORM instances; the surrounding FastAPI
+    dependency owns commit / rollback.
+    """
+    incident = build_incident(
+        incident_id=incident_id,
+        organization_id=organization_id,
+        title=title,
+        incident_type=incident_type,
+        severity=severity,
+        status=status,
+        network_id=network_id,
+        sla_deadline_at=sla_deadline_at,
+    )
+    incidents_repo.add(session, incident)
+
+    event_obj: Event | None = None
+    if initial_event is not None:
+        if not initial_event_id:
+            raise ValueError(
+                "initial_event_id is required when initial_event is supplied"
+            )
+        if not initial_event_audit_log_id:
+            raise ValueError(
+                "initial_event_audit_log_id is required when initial_event "
+                "is supplied"
+            )
+        event_obj = _build_initial_event(
+            event_id=initial_event_id,
+            incident_id=incident_id,
+            event_type=initial_event["event_type"],
+            source_type=initial_event["source_type"],
+            payload_json=initial_event.get("payload_json"),
+        )
+        events_repo.add(session, event_obj)
+
+    incident_audit = audit_service.append_audit_log(
+        session,
+        audit_log_id=incident_audit_log_id,
+        incident_id=incident_id,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        event_name="incident.created",
+        before_json=None,
+        after_json={
+            "incident_id": incident_id,
+            "organization_id": organization_id,
+            "incident_type": incident_type,
+            "severity": severity,
+            "status": status,
+        },
+    )
+
+    audit_rows: list[AuditLog] = [incident_audit]
+
+    if event_obj is not None:
+        event_audit = audit_service.append_audit_log(
+            session,
+            audit_log_id=initial_event_audit_log_id,  # type: ignore[arg-type]
+            incident_id=incident_id,
+            actor_type=actor_type,
+            actor_id=actor_id,
+            event_name="incident.event.appended",
+            before_json=None,
+            after_json={
+                "incident_id": incident_id,
+                "event_id": event_obj.id,
+                "event_type": event_obj.event_type,
+                "source_type": event_obj.source_type,
+            },
+        )
+        audit_rows.append(event_audit)
+
+    # Populate server defaults (timestamps) on the ORM rows so the
+    # caller can serialize them. Flush is not commit; the FastAPI
+    # dependency still owns transaction boundaries.
+    session.flush()
+
+    return CreatedIncident(
+        incident=incident,
+        initial_event=event_obj,
+        audit_logs=tuple(audit_rows),
+    )

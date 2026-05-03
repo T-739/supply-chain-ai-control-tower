@@ -1,0 +1,85 @@
+"""Operations API incident routes.
+
+M2.2 surface: `POST /ops/incidents` only.
+
+Routes deliberately stay thin — they generate IDs, call the
+`incidents_service`, and translate the returned ORM bundle into the
+`IncidentCreateResponse` schema. All business logic lives in the
+service layer; the FastAPI dependency
+(`backend_ops.app.db.dependencies.get_db_session`) owns transaction
+boundaries (commit on success, rollback on exception, close).
+
+Per ADR-005, demo identity (`X-Demo-User-Email` → seeded user) is
+M2.7 work; until then the audit row records `actor_type="SYSTEM"`,
+`actor_id=None`. M2.7 will resolve a real user and populate
+`actor_id`.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Depends, status
+from sqlalchemy.orm import Session
+
+from backend_ops.app.core import ids
+from backend_ops.app.db.dependencies import get_db_session
+from backend_ops.app.schemas.operations import (
+    IncidentCreateRequest,
+    IncidentCreateResponse,
+    IncidentRead,
+)
+from backend_ops.app.services import incidents as incidents_service
+
+router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
+
+
+@router.post(
+    "",
+    response_model=IncidentCreateResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def create_incident(
+    request: IncidentCreateRequest,
+    session: Session = Depends(get_db_session),
+) -> IncidentCreateResponse:
+    incident_id = request.id or ids.generate_incident_id()
+    incident_audit_log_id = ids.generate_audit_log_id()
+
+    initial_event_payload: dict | None = None
+    initial_event_id: str | None = None
+    initial_event_audit_log_id: str | None = None
+    if request.initial_event is not None:
+        initial_event_id = (
+            request.initial_event.id or ids.generate_event_id()
+        )
+        initial_event_audit_log_id = ids.generate_audit_log_id()
+        initial_event_payload = {
+            "event_type": request.initial_event.event_type,
+            "source_type": request.initial_event.source_type,
+            "payload_json": request.initial_event.payload_json,
+        }
+
+    created = incidents_service.create_incident(
+        session,
+        incident_id=incident_id,
+        organization_id=request.organization_id,
+        title=request.title,
+        incident_type=request.incident_type,
+        severity=request.severity,
+        status=request.status,
+        network_id=request.network_id,
+        sla_deadline_at=request.sla_deadline_at,
+        initial_event=initial_event_payload,
+        initial_event_id=initial_event_id,
+        incident_audit_log_id=incident_audit_log_id,
+        initial_event_audit_log_id=initial_event_audit_log_id,
+    )
+
+    return IncidentCreateResponse(
+        incident=IncidentRead.model_validate(created.incident),
+        initial_event_id=(
+            created.initial_event.id
+            if created.initial_event is not None
+            else None
+        ),
+        audit_log_ids=[row.id for row in created.audit_logs],
+    )

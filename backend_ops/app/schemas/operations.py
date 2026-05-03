@@ -1,10 +1,15 @@
-"""Pydantic v2 read schemas for the initial operations tables.
+"""Pydantic v2 schemas for the initial operations tables.
 
 Per ADR-003, schemas are independent of SQLAlchemy models. This module
 MUST NOT import from `backend_ops.app.models.*` or any SQLAlchemy
 class. The string `Literal[...]` enums mirror the model-level CHECK
 constraints; the duplication is intentional — the constraint guards
 the DB, the literal guards the API.
+
+Read schemas (M1.5/M1.6) and create request schemas (M2.2) live side
+by side here. Update / delete request schemas are deliberately absent
+for `events`, `audit_logs`, and `human_decisions` — those tables are
+append-only per ADR-004 and `PRODUCTIZATION_BOUNDARY.md` §2.8.
 """
 
 from __future__ import annotations
@@ -12,7 +17,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 IncidentStatus = Literal[
     "OPEN", "WAITING_HUMAN", "ACTION_SUBMITTED", "RESOLVED", "CLOSED"
@@ -69,3 +74,57 @@ class HumanDecisionRead(_ReadModel):
     selected_action_type: SelectedActionType | None = None
     rationale: str | None = None
     signed_at: datetime
+
+
+# --- Write schemas (M2.2) ---------------------------------------------------
+#
+# These are intentionally NOT frozen and do NOT carry `from_attributes`:
+# they describe API request bodies, not ORM rows. The `Literal[...]`
+# enums catch invalid `status` / `source_type` at the schema layer
+# before any DB IO happens.
+
+
+class _WriteModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class InitialEventCreateRequest(_WriteModel):
+    """Body for the optional `initial_event` field on incident create.
+
+    Per ADR-004, `POST /ops/incidents` MAY create an initial event in
+    the same transaction. The dedicated append endpoint
+    (`POST /ops/incidents/{id}/events`, M2.5) reuses the same shape.
+    """
+
+    id: str | None = None
+    event_type: str = Field(min_length=1, max_length=64)
+    source_type: EventSourceType
+    payload_json: dict[str, Any] | None = None
+
+
+class IncidentCreateRequest(_WriteModel):
+    id: str | None = None
+    organization_id: str = Field(min_length=1, max_length=64)
+    network_id: str | None = None
+    title: str = Field(min_length=1, max_length=255)
+    incident_type: str = Field(min_length=1, max_length=64)
+    severity: str = Field(min_length=1, max_length=32)
+    status: IncidentStatus = "OPEN"
+    sla_deadline_at: datetime | None = None
+    initial_event: InitialEventCreateRequest | None = None
+
+
+class IncidentCreateResponse(BaseModel):
+    """Response body for `POST /ops/incidents`.
+
+    Carries the persisted incident plus the IDs of the rows the
+    create operation wrote alongside it. The audit-log IDs are
+    surfaced so future M2.4 / M2.7 tests can assert that exactly
+    the expected audit rows landed.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    incident: IncidentRead
+    initial_event_id: str | None = None
+    audit_log_ids: list[str]

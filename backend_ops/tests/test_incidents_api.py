@@ -1,0 +1,535 @@
+"""M2.2 — `POST /ops/incidents` route + service tests.
+
+Concerns covered:
+
+1. `POST /ops/incidents` is registered and returns 201 with a
+   schema-correct payload.
+2. Creating an incident without `initial_event` writes 1 incident +
+   1 audit row (event_name `incident.created`). No event row.
+3. Creating an incident with `initial_event` writes 1 incident +
+   1 event + 2 audit rows (`incident.created` + `incident.event.appended`).
+   Per ADR-004, the audit timeline must be able to render incident
+   creation and the initial event as two distinct rows.
+4. Invalid `status` is rejected by the schema (422).
+5. Invalid `source_type` on the initial event is rejected (422).
+6. The service does NOT call `commit()` or `rollback()` directly
+   (AST scan).
+7. Append-only repos (`events`, `audit_logs`, `human_decisions`)
+   STILL expose insert/read only.
+8. Route / service / schema modules do NOT import L1 research
+   modules and do NOT reference `data/cases` paths
+   (the package-wide AST scan in `test_runtime_boundary.py` also
+   covers this; this file repeats it for the M2.2 files
+   specifically).
+
+The route is exercised against a hand-rolled fake session injected
+via FastAPI dependency override — SQLite cannot be used because
+`payload_json` / `before_json` / `after_json` are PostgreSQL `JSONB`.
+The fake session implements the small surface the service touches
+(`add`, `flush`, `commit`, `rollback`, `close`) and populates server
+defaults during `flush()`.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib
+from datetime import datetime, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend_ops.app.db.dependencies import get_db_session
+from backend_ops.app.main import app
+from backend_ops.app.models.operations import AuditLog, Event, Incident
+from backend_ops.app.services import incidents as incidents_service
+
+
+# --- Fake session ----------------------------------------------------------
+
+
+class FakeSession:
+    """In-memory stand-in for `sqlalchemy.orm.Session`.
+
+    Records added rows, flushes server defaults onto them, and tracks
+    commit / rollback / close ordering so tests can assert on the
+    transaction lifecycle.
+    """
+
+    def __init__(self) -> None:
+        self.added: list[object] = []
+        self.flush_count = 0
+        self.commit_count = 0
+        self.rollback_count = 0
+        self.closed = False
+        self.lifecycle: list[str] = []
+
+    def add(self, obj: object) -> None:
+        self.added.append(obj)
+
+    def flush(self) -> None:
+        self.flush_count += 1
+        now = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
+        for obj in self.added:
+            if isinstance(obj, Incident):
+                if obj.created_at is None:
+                    obj.created_at = now
+                if obj.updated_at is None:
+                    obj.updated_at = now
+            elif isinstance(obj, Event):
+                if obj.received_at is None:
+                    obj.received_at = now
+            elif isinstance(obj, AuditLog):
+                if obj.created_at is None:
+                    obj.created_at = now
+
+    def commit(self) -> None:
+        self.commit_count += 1
+        self.lifecycle.append("commit")
+
+    def rollback(self) -> None:
+        self.rollback_count += 1
+        self.lifecycle.append("rollback")
+
+    def close(self) -> None:
+        self.closed = True
+        self.lifecycle.append("close")
+
+    def get(self, model: type, ident: str) -> object | None:
+        for obj in self.added:
+            if isinstance(obj, model) and getattr(obj, "id", None) == ident:
+                return obj
+        return None
+
+
+@pytest.fixture()
+def fake_session_holder() -> dict:
+    """Fixture wiring a fresh FakeSession into the FastAPI app via
+    dependency override. Returns a dict whose `session` key tracks
+    the most recently created session so the test can inspect it
+    after the request returns.
+    """
+    holder: dict = {"session": None}
+
+    def _override():
+        session = FakeSession()
+        holder["session"] = session
+        try:
+            yield session
+            session.commit()
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db_session] = _override
+    try:
+        yield holder
+    finally:
+        app.dependency_overrides.pop(get_db_session, None)
+
+
+@pytest.fixture()
+def client(fake_session_holder: dict) -> TestClient:
+    return TestClient(app)
+
+
+# --- Route registration ----------------------------------------------------
+
+
+def test_post_incidents_route_is_registered() -> None:
+    from starlette.routing import Route
+
+    paths_methods = {
+        (route.path, m)
+        for route in app.routes
+        if isinstance(route, Route)
+        for m in (route.methods or set())
+    }
+    assert ("/ops/incidents", "POST") in paths_methods
+
+
+# --- Happy paths -----------------------------------------------------------
+
+
+def test_create_incident_without_initial_event(
+    client: TestClient, fake_session_holder: dict
+) -> None:
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "id": "inc_test_no_event_001",
+            "organization_id": "org_demo_control_tower",
+            "title": "Stockout — SKU-123",
+            "incident_type": "stockout",
+            "severity": "MEDIUM",
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+
+    assert body["incident"]["id"] == "inc_test_no_event_001"
+    assert body["incident"]["status"] == "OPEN"
+    assert body["incident"]["organization_id"] == "org_demo_control_tower"
+    assert body["initial_event_id"] is None
+    assert len(body["audit_log_ids"]) == 1
+
+    session = fake_session_holder["session"]
+    incidents = [o for o in session.added if isinstance(o, Incident)]
+    events = [o for o in session.added if isinstance(o, Event)]
+    audits = [o for o in session.added if isinstance(o, AuditLog)]
+    assert len(incidents) == 1
+    assert len(events) == 0
+    assert len(audits) == 1
+    assert audits[0].event_name == "incident.created"
+    assert audits[0].actor_type == "SYSTEM"
+    assert audits[0].before_json is None
+    assert audits[0].after_json["incident_id"] == "inc_test_no_event_001"
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+
+
+def test_create_incident_with_initial_event(
+    client: TestClient, fake_session_holder: dict
+) -> None:
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "id": "inc_test_with_event_001",
+            "organization_id": "org_demo_control_tower",
+            "title": "Stockout — SKU-456",
+            "incident_type": "stockout",
+            "severity": "HIGH",
+            "status": "OPEN",
+            "initial_event": {
+                "id": "evt_test_initial_001",
+                "event_type": "stockout.detected",
+                "source_type": "MANUAL",
+                "payload_json": {
+                    "sku": "SKU-456",
+                    "requested_qty": 10,
+                    "available_qty": 0,
+                },
+            },
+        },
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+
+    assert body["incident"]["id"] == "inc_test_with_event_001"
+    assert body["initial_event_id"] == "evt_test_initial_001"
+    # Per ADR-004, both incident creation and the initial event get
+    # their own audit row so the audit timeline can render them as
+    # two distinct entries.
+    assert len(body["audit_log_ids"]) == 2
+
+    session = fake_session_holder["session"]
+    incidents = [o for o in session.added if isinstance(o, Incident)]
+    events = [o for o in session.added if isinstance(o, Event)]
+    audits = [o for o in session.added if isinstance(o, AuditLog)]
+    assert len(incidents) == 1
+    assert len(events) == 1
+    assert len(audits) == 2
+    audit_event_names = {a.event_name for a in audits}
+    assert audit_event_names == {
+        "incident.created",
+        "incident.event.appended",
+    }
+    event_audit = next(
+        a for a in audits if a.event_name == "incident.event.appended"
+    )
+    assert event_audit.after_json["event_id"] == "evt_test_initial_001"
+    assert event_audit.after_json["event_type"] == "stockout.detected"
+    assert event_audit.after_json["source_type"] == "MANUAL"
+    assert events[0].payload_json == {
+        "sku": "SKU-456",
+        "requested_qty": 10,
+        "available_qty": 0,
+    }
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+
+
+def test_create_incident_generates_id_when_omitted(
+    client: TestClient, fake_session_holder: dict
+) -> None:
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "organization_id": "org_demo_control_tower",
+            "title": "Stockout — SKU-999",
+            "incident_type": "stockout",
+            "severity": "LOW",
+        },
+    )
+    assert response.status_code == 201
+    body = response.json()
+    assert body["incident"]["id"].startswith("inc_")
+    assert len(body["incident"]["id"]) > len("inc_")
+
+
+# --- Validation ------------------------------------------------------------
+
+
+def test_invalid_status_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "organization_id": "org_demo_control_tower",
+            "title": "Bad status",
+            "incident_type": "stockout",
+            "severity": "LOW",
+            "status": "BAD_STATUS",
+        },
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any("status" in str(d).lower() for d in detail)
+
+
+def test_invalid_source_type_rejected(client: TestClient) -> None:
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "organization_id": "org_demo_control_tower",
+            "title": "Bad event source",
+            "incident_type": "stockout",
+            "severity": "LOW",
+            "initial_event": {
+                "event_type": "stockout.detected",
+                "source_type": "TELEPATHY",
+            },
+        },
+    )
+    assert response.status_code == 422
+    detail = response.json()["detail"]
+    assert any("source_type" in str(d).lower() for d in detail)
+
+
+def test_missing_required_fields_rejected(client: TestClient) -> None:
+    response = client.post("/ops/incidents", json={"title": "no org"})
+    assert response.status_code == 422
+
+
+def test_extra_fields_rejected(client: TestClient) -> None:
+    """`extra="forbid"` keeps the request schema honest — typos like
+    `incidentType` instead of `incident_type` are caught now rather
+    than silently dropped on the floor."""
+    response = client.post(
+        "/ops/incidents",
+        json={
+            "organization_id": "org_demo_control_tower",
+            "title": "Has extra",
+            "incident_type": "stockout",
+            "severity": "LOW",
+            "unexpected_field": "boom",
+        },
+    )
+    assert response.status_code == 422
+
+
+# --- Service / repo invariants --------------------------------------------
+
+
+SERVICE_FILE = (
+    Path(__file__).resolve().parent.parent / "app" / "services" / "incidents.py"
+)
+ROUTE_FILE = (
+    Path(__file__).resolve().parent.parent / "app" / "api" / "incidents.py"
+)
+SCHEMA_FILE = (
+    Path(__file__).resolve().parent.parent / "app" / "schemas" / "operations.py"
+)
+
+
+def _calls_commit_or_rollback(path: Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    offenders: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute):
+            if node.attr in {"commit", "rollback"}:
+                offenders.append((node.lineno, node.attr))
+    return offenders
+
+
+def test_incident_service_does_not_commit_or_rollback() -> None:
+    offenders = _calls_commit_or_rollback(SERVICE_FILE)
+    assert not offenders, (
+        f"services/incidents.py must not call commit/rollback; "
+        f"found: {offenders}."
+    )
+
+
+def test_incident_route_does_not_commit_or_rollback() -> None:
+    offenders = _calls_commit_or_rollback(ROUTE_FILE)
+    assert not offenders, (
+        f"api/incidents.py must not call commit/rollback "
+        f"(the get_db_session dependency owns the transaction); "
+        f"found: {offenders}."
+    )
+
+
+def test_append_only_repos_still_have_no_update_or_delete() -> None:
+    """Re-asserts the M2.1 contract on the repos that M2.2 calls.
+
+    Defensive: if any future slice quietly adds an `update` /
+    `delete` to events / audit_logs / human_decisions repos, this
+    fails fast next to the create-incident tests instead of only
+    inside `test_repositories.py`.
+    """
+    forbidden = {"update", "delete", "remove", "drop", "patch"}
+    for module_name in (
+        "backend_ops.app.repositories.events",
+        "backend_ops.app.repositories.audit_logs",
+        "backend_ops.app.repositories.human_decisions",
+    ):
+        mod = importlib.import_module(module_name)
+        tree = ast.parse(open(mod.__file__, encoding="utf-8").read())
+        names = {
+            n.name
+            for n in tree.body
+            if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and not n.name.startswith("_")
+        }
+        offenders = sorted(n for n in names if n.lower() in forbidden)
+        assert not offenders, (
+            f"{module_name} is append-only; must not expose: {offenders}."
+        )
+
+
+def test_no_l1_imports_in_m2_2_files() -> None:
+    forbidden_top_levels = {
+        "evaluation",
+        "action_code_mapper",
+        "data",
+    }
+    for path in (SERVICE_FILE, ROUTE_FILE, SCHEMA_FILE):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    assert top not in forbidden_top_levels, (
+                        f"{path.name} imports forbidden L1 module {alias.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                if node.level and node.level > 0:
+                    continue
+                if node.module is None:
+                    continue
+                top = node.module.split(".", 1)[0]
+                assert top not in forbidden_top_levels, (
+                    f"{path.name} imports forbidden L1 module {node.module}"
+                )
+
+
+def test_no_data_cases_string_in_m2_2_files() -> None:
+    for path in (SERVICE_FILE, ROUTE_FILE, SCHEMA_FILE):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        # Skip the leading module docstring, which is allowed to
+        # mention boundary terms.
+        body = tree.body
+        docstring = (
+            body[0].value
+            if body
+            and isinstance(body[0], ast.Expr)
+            and isinstance(body[0].value, ast.Constant)
+            and isinstance(body[0].value.value, str)
+            else None
+        )
+        for node in ast.walk(tree):
+            if not (
+                isinstance(node, ast.Constant) and isinstance(node.value, str)
+            ):
+                continue
+            if docstring is not None and node is docstring:
+                continue
+            assert "data/cases" not in node.value, (
+                f"{path.name} references the L1 oracle path data/cases at "
+                f"line {node.lineno}: {node.value!r}"
+            )
+
+
+# --- Direct service unit test (no HTTP) ------------------------------------
+
+
+def test_create_incident_service_direct_call() -> None:
+    """Service-level test that uses explicit IDs (no UUID), so the
+    service stays deterministic and does not depend on the route's
+    ID generator.
+    """
+    session = FakeSession()
+    created = incidents_service.create_incident(
+        session,
+        incident_id="inc_direct_001",
+        organization_id="org_demo",
+        title="Direct call",
+        incident_type="stockout",
+        severity="LOW",
+        status="OPEN",
+        initial_event={
+            "event_type": "stockout.detected",
+            "source_type": "MOCK_CONNECTOR",
+            "payload_json": {"sku": "X"},
+        },
+        initial_event_id="evt_direct_001",
+        incident_audit_log_id="aud_inc_direct_001",
+        initial_event_audit_log_id="aud_evt_direct_001",
+    )
+
+    assert created.incident.id == "inc_direct_001"
+    assert created.initial_event is not None
+    assert created.initial_event.id == "evt_direct_001"
+    assert {a.id for a in created.audit_logs} == {
+        "aud_inc_direct_001",
+        "aud_evt_direct_001",
+    }
+    # Service must not commit; only flush.
+    assert session.commit_count == 0
+    assert session.rollback_count == 0
+    assert session.flush_count == 1
+
+
+def test_create_incident_requires_event_audit_id_when_event_supplied() -> None:
+    session = FakeSession()
+    with pytest.raises(ValueError, match="initial_event_audit_log_id"):
+        incidents_service.create_incident(
+            session,
+            incident_id="inc_bad_001",
+            organization_id="org_demo",
+            title="missing event audit id",
+            incident_type="stockout",
+            severity="LOW",
+            initial_event={
+                "event_type": "stockout.detected",
+                "source_type": "MANUAL",
+                "payload_json": None,
+            },
+            initial_event_id="evt_bad_001",
+            incident_audit_log_id="aud_bad_inc_001",
+            initial_event_audit_log_id=None,
+        )
+
+
+def test_create_incident_requires_event_id_when_event_supplied() -> None:
+    session = FakeSession()
+    with pytest.raises(ValueError, match="initial_event_id"):
+        incidents_service.create_incident(
+            session,
+            incident_id="inc_bad_002",
+            organization_id="org_demo",
+            title="missing event id",
+            incident_type="stockout",
+            severity="LOW",
+            initial_event={
+                "event_type": "stockout.detected",
+                "source_type": "MANUAL",
+                "payload_json": None,
+            },
+            initial_event_id=None,
+            incident_audit_log_id="aud_bad_inc_002",
+            initial_event_audit_log_id="aud_bad_evt_002",
+        )

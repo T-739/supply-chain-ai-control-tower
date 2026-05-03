@@ -56,17 +56,24 @@ def test_health_reports_configured_when_db_url_set(
     assert response.json()["database"] == DATABASE_STATUS_CONFIGURED
 
 
-def test_no_write_routes_registered_yet() -> None:
-    observed: list[tuple[str, str]] = []
+def test_only_expected_write_routes_registered() -> None:
+    """M2.2 introduces exactly one write route: POST /ops/incidents.
+
+    Any other POST/PUT/PATCH/DELETE on `backend_ops` would be a
+    boundary slip — list / detail / append-event / human-decision /
+    recommendation routes belong to later M2.x / M3.x slices.
+    """
+    observed: set[tuple[str, str]] = set()
     for route in app.routes:
         if isinstance(route, Route):
             for method in route.methods or set():
                 if method in _FORBIDDEN_METHODS:
-                    observed.append((route.path, method))
+                    observed.add((route.path, method))
 
-    assert not observed, (
-        "M1.3/M1.4 must not register any POST/PUT/PATCH/DELETE route on "
-        f"backend_ops; saw: {observed}"
+    assert observed == {("/ops/incidents", "POST")}, (
+        "backend_ops write surface must be exactly "
+        "{('/ops/incidents', 'POST')} in M2.2; "
+        f"saw: {sorted(observed)}"
     )
 
 

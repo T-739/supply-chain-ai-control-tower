@@ -133,33 +133,45 @@ def test_seed_files_exist() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_only_ops_health_route_is_registered_after_seed_module() -> None:
+def test_only_expected_business_routes_after_seed_module_imports() -> None:
+    """Importing the seed module (transitively pulled in by
+    `backend_ops.app.models`) must not register any extra route
+    beyond the M2.2 product surface.
+    """
     paths = {route.path for route in app.routes if isinstance(route, Route)}
-    # Importing backend_ops.app.seed.demo_seed (transitively pulled in
-    # by backend_ops.app.models) must not register any extra route.
     assert "/ops/health" in paths
     business_paths = paths - {
-        "/ops/health",
         # Framework auto-routes that ship with FastAPI:
         "/openapi.json",
         "/docs",
         "/docs/oauth2-redirect",
         "/redoc",
     }
-    assert business_paths == set(), (
-        f"unexpected non-framework routes registered: {business_paths}"
+    assert business_paths == {"/ops/health", "/ops/incidents"}, (
+        f"unexpected business routes registered: {business_paths}"
     )
 
 
-def test_no_write_methods_on_app() -> None:
-    forbidden = {"POST", "PUT", "PATCH", "DELETE"}
-    observed: list[tuple[str, str]] = []
+def test_only_expected_write_methods_on_app() -> None:
+    """M2.2 introduces exactly one write route: POST /ops/incidents.
+
+    PUT / PATCH / DELETE remain forbidden across `backend_ops` until
+    a future slice both needs one and updates this test in the same
+    PR.
+    """
+    forbidden = {"PUT", "PATCH", "DELETE"}
+    observed_writes: set[tuple[str, str]] = set()
+    illegal: list[tuple[str, str]] = []
     for route in app.routes:
         if isinstance(route, Route):
             for m in route.methods or set():
+                if m == "POST":
+                    observed_writes.add((route.path, m))
                 if m in forbidden:
-                    observed.append((route.path, m))
-    assert not observed, (
-        f"M1.7 must not register any write route on backend_ops; "
-        f"saw: {observed}"
+                    illegal.append((route.path, m))
+    assert observed_writes == {("/ops/incidents", "POST")}, (
+        f"unexpected POST surface: {sorted(observed_writes)}"
+    )
+    assert not illegal, (
+        f"backend_ops must not register PUT/PATCH/DELETE; saw: {illegal}"
     )

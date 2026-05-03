@@ -11,8 +11,13 @@ Local run (after `pip install -r backend_ops/requirements.txt`):
 
     uvicorn backend_ops.app.main:app --port 8002
 
-The M1.1/M1.2 surface is intentionally tiny: a single GET /ops/health.
-Write routes (POST / PUT / PATCH / DELETE) arrive in M2.
+Surface as of M2.2:
+- `GET /ops/health` (M1)
+- `POST /ops/incidents` (M2.2 — create incident, optionally with one
+  initial event; appends audit row(s) in the same transaction).
+
+List / detail / append-event / human-decision / recommendation
+routes are deferred to M2.3+ slices.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 
 from backend_ops.app.api.health import router as health_router
+from backend_ops.app.api.incidents import router as incidents_router
 from backend_ops.app.core.config import SERVICE_VERSION
 
 
@@ -28,11 +34,12 @@ def create_app() -> FastAPI:
         title="Supply Chain AI Control Tower — Operations API",
         version=SERVICE_VERSION,
         description=(
-            "Path P / write-enabled Operations API skeleton. "
-            "M1.1/M1.2 surface: GET /ops/health only."
+            "Path P / write-enabled Operations API. "
+            "M2.2 surface: GET /ops/health and POST /ops/incidents."
         ),
     )
     fastapi_app.include_router(health_router)
+    fastapi_app.include_router(incidents_router)
     return fastapi_app
 
 
