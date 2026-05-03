@@ -1,10 +1,10 @@
 """Operations API incident routes.
 
-Surface as of M2.3:
-- `POST /ops/incidents`  — create incident (+ optional initial event,
-  + audit row(s)). M2.2.
-- `GET  /ops/incidents`  — list incidents with simple equality
-  filters for the Operator Console queue. M2.3.
+Surface as of M2.4:
+- `POST /ops/incidents`                — create incident (+ optional initial event,
+                                          + audit row(s)). M2.2.
+- `GET  /ops/incidents`                — queue list with simple equality filters. M2.3.
+- `GET  /ops/incidents/{incident_id}`  — incident detail + event history. M2.4.
 
 Routes stay thin — they generate IDs, call `incidents_service`, and
 translate ORM rows into Pydantic response schemas. All business
@@ -26,8 +26,10 @@ from sqlalchemy.orm import Session
 from backend_ops.app.core import ids
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.schemas.operations import (
+    EventRead,
     IncidentCreateRequest,
     IncidentCreateResponse,
+    IncidentDetailResponse,
     IncidentListResponse,
     IncidentRead,
     IncidentStatus,
@@ -114,3 +116,26 @@ def list_incidents(
     )
     items = [IncidentRead.model_validate(row) for row in rows]
     return IncidentListResponse(items=items, count=len(items))
+
+
+@router.get("/{incident_id}", response_model=IncidentDetailResponse)
+def get_incident(
+    incident_id: str,
+    session: Session = Depends(get_db_session),
+) -> IncidentDetailResponse:
+    """Return one incident plus its event history.
+
+    Events are ordered ascending by `received_at` (then `id` as
+    tiebreaker) so the M4.x detail page renders them as a forward
+    timeline. Audit logs / human decisions / recommendations are
+    NOT included — each gets its own dedicated read endpoint
+    (M2.7 / M2.8 / M3).
+
+    Raises `NotFoundError` (mapped to 404 by the app-level handler)
+    when no incident with the given id exists.
+    """
+    detail = incidents_service.get_incident_detail(session, incident_id)
+    return IncidentDetailResponse(
+        incident=IncidentRead.model_validate(detail.incident),
+        events=[EventRead.model_validate(e) for e in detail.events],
+    )

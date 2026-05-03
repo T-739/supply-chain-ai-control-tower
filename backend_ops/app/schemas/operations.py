@@ -143,3 +143,20 @@ class IncidentListResponse(BaseModel):
 
     items: list[IncidentRead]
     count: int
+
+
+class IncidentDetailResponse(BaseModel):
+    """Response body for `GET /ops/incidents/{incident_id}` (M2.4).
+
+    Carries the incident plus its event history ordered ascending by
+    `received_at` (then `id` as tiebreaker). Per the M2.4 slice
+    boundary this response deliberately does NOT include audit logs
+    (M2.8), human decisions (M2.7), recommendations / policy
+    decisions (M3), action attempts (M5), or observed outcomes
+    (M5). Future slices add their own dedicated read endpoints.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    incident: IncidentRead
+    events: list[EventRead]

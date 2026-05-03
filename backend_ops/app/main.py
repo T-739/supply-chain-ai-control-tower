@@ -11,13 +11,14 @@ Local run (after `pip install -r backend_ops/requirements.txt`):
 
     uvicorn backend_ops.app.main:app --port 8002
 
-Surface as of M2.2:
-- `GET /ops/health` (M1)
-- `POST /ops/incidents` (M2.2 — create incident, optionally with one
-  initial event; appends audit row(s) in the same transaction).
+Surface as of M2.4:
+- `GET  /ops/health`                       (M1)
+- `POST /ops/incidents`                    (M2.2 — create + optional initial event)
+- `GET  /ops/incidents`                    (M2.3 — queue list with filters)
+- `GET  /ops/incidents/{incident_id}`      (M2.4 — incident detail + events)
 
-List / detail / append-event / human-decision / recommendation
-routes are deferred to M2.3+ slices.
+Append-event, status transition, human-decision, audit timeline,
+and recommendation routes are deferred to M2.5+ slices.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from fastapi import FastAPI
 from backend_ops.app.api.health import router as health_router
 from backend_ops.app.api.incidents import router as incidents_router
 from backend_ops.app.core.config import SERVICE_VERSION
+from backend_ops.app.core.error_handlers import install_error_handlers
 
 
 def create_app() -> FastAPI:
@@ -35,11 +37,13 @@ def create_app() -> FastAPI:
         version=SERVICE_VERSION,
         description=(
             "Path P / write-enabled Operations API. "
-            "M2.2 surface: GET /ops/health and POST /ops/incidents."
+            "M2.4 surface: GET /ops/health, POST /ops/incidents, "
+            "GET /ops/incidents, GET /ops/incidents/{incident_id}."
         ),
     )
     fastapi_app.include_router(health_router)
     fastapi_app.include_router(incidents_router)
+    install_error_handlers(fastapi_app)
     return fastapi_app
 
 

@@ -71,6 +71,36 @@ def get_incident_or_raise(session: Session, incident_id: str) -> Incident:
     return incident
 
 
+@dataclass(frozen=True)
+class IncidentDetail:
+    """Bundle returned by `get_incident_detail` — one incident plus
+    its event history. The route translates this into an
+    `IncidentDetailResponse`.
+    """
+
+    incident: Incident
+    events: tuple[Event, ...]
+
+
+def get_incident_detail(
+    session: Session, incident_id: str
+) -> IncidentDetail:
+    """Return one incident + its event history.
+
+    Per ADR-004, event history is append-only and read in
+    received-time ascending order so the M2.4 detail page can render
+    it as a chronologically increasing timeline. Audit logs are
+    intentionally NOT joined here — the audit timeline endpoint
+    (M2.8) is the single source of truth for `audit_logs`.
+
+    Raises `NotFoundError` when the incident does not exist; the
+    M2.4 FastAPI handler maps that to 404.
+    """
+    incident = get_incident_or_raise(session, incident_id)
+    events = tuple(events_repo.list_for_incident(session, incident_id))
+    return IncidentDetail(incident=incident, events=events)
+
+
 def list_incidents(
     session: Session,
     *,

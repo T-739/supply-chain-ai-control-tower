@@ -136,7 +136,7 @@ def test_seed_files_exist() -> None:
 def test_only_expected_business_routes_after_seed_module_imports() -> None:
     """Importing the seed module (transitively pulled in by
     `backend_ops.app.models`) must not register any extra route
-    beyond the M2.2 product surface.
+    beyond the M2.4 product surface.
     """
     paths = {route.path for route in app.routes if isinstance(route, Route)}
     assert "/ops/health" in paths
@@ -147,7 +147,11 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/docs/oauth2-redirect",
         "/redoc",
     }
-    assert business_paths == {"/ops/health", "/ops/incidents"}, (
+    assert business_paths == {
+        "/ops/health",
+        "/ops/incidents",
+        "/ops/incidents/{incident_id}",
+    }, (
         f"unexpected business routes registered: {business_paths}"
     )
 

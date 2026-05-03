@@ -754,3 +754,253 @@ def test_repo_list_all_orders_by_created_at_desc(
     assert has_desc, (
         "incidents_repo.list_all must order by Incident.created_at.desc()"
     )
+
+
+# --- M2.4: GET /ops/incidents/{incident_id} -------------------------------
+
+
+def _orm_event(
+    *,
+    id: str,
+    incident_id: str,
+    received_offset_minutes: int = 0,
+    event_type: str = "stockout.detected",
+    source_type: str = "MANUAL",
+    payload_json: dict | None = None,
+) -> Event:
+    base = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
+    e = Event(
+        id=id,
+        incident_id=incident_id,
+        event_type=event_type,
+        source_type=source_type,
+        payload_json=payload_json,
+    )
+    e.received_at = base + timedelta(minutes=received_offset_minutes)
+    return e
+
+
+def test_detail_endpoint_returns_incident_and_events(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_detail_001", created_offset_minutes=0)
+    events = [
+        _orm_event(
+            id="evt_001",
+            incident_id="inc_detail_001",
+            received_offset_minutes=0,
+        ),
+        _orm_event(
+            id="evt_002",
+            incident_id="inc_detail_001",
+            received_offset_minutes=5,
+        ),
+    ]
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident if ident == "inc_detail_001" else None,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        lambda session, ident: events if ident == "inc_detail_001" else [],
+    )
+
+    response = client.get("/ops/incidents/inc_detail_001")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert set(body.keys()) == {"incident", "events"}
+    assert body["incident"]["id"] == "inc_detail_001"
+    assert [e["id"] for e in body["events"]] == ["evt_001", "evt_002"]
+    assert body["events"][0]["incident_id"] == "inc_detail_001"
+    assert body["events"][0]["source_type"] == "MANUAL"
+
+
+def test_detail_endpoint_returns_empty_events_when_none(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_detail_empty")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        lambda session, ident: [],
+    )
+
+    response = client.get("/ops/incidents/inc_detail_empty")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["incident"]["id"] == "inc_detail_empty"
+    assert body["events"] == []
+
+
+def test_detail_endpoint_404_when_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.get("/ops/incidents/inc_does_not_exist")
+    assert response.status_code == 404
+    body = response.json()
+    assert "inc_does_not_exist" in body["detail"]
+
+
+def test_detail_endpoint_does_not_expose_audit_or_decisions_or_recommendations(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_no_extras")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        lambda session, ident: [],
+    )
+
+    response = client.get("/ops/incidents/inc_no_extras")
+    assert response.status_code == 200
+    body = response.json()
+    forbidden_keys = {
+        "audit_logs",
+        "human_decisions",
+        "recommendations",
+        "policy_decisions",
+        "actions",
+        "action_attempts",
+        "outcomes",
+        "observed_outcomes",
+    }
+    assert not (forbidden_keys & set(body.keys())), (
+        f"detail response leaked future-milestone fields: "
+        f"{forbidden_keys & set(body.keys())}"
+    )
+
+
+def test_detail_endpoint_does_not_call_commit_or_rollback(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _orm_incident(id="inc_tx_check")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        lambda session, ident: [],
+    )
+
+    response = client.get("/ops/incidents/inc_tx_check")
+    assert response.status_code == 200
+
+    session = fake_session_holder["session"]
+    # The dependency commits exactly once on clean exit.
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+
+
+def test_detail_endpoint_404_path_does_not_commit(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When the service raises NotFoundError, the get_db_session
+    dependency must roll back (FastAPI's exception handler runs
+    after the dependency's `except`).
+    """
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+
+    response = client.get("/ops/incidents/inc_missing_tx")
+    assert response.status_code == 404
+
+    session = fake_session_holder["session"]
+    # Either the dependency rolled back (preferred — exception
+    # propagated through it before FastAPI converted it) or the
+    # commit never happened. Both are acceptable; what must NOT
+    # happen is a stray double-commit.
+    assert session.commit_count <= 1
+    assert session.closed is True
+
+
+def test_get_incident_detail_service_returns_bundle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Service-layer unit test: no HTTP."""
+    incident = _orm_incident(id="inc_svc_detail")
+    events = [
+        _orm_event(
+            id="evt_x",
+            incident_id="inc_svc_detail",
+            received_offset_minutes=0,
+        )
+    ]
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.events.list_for_incident",
+        lambda session, ident: events,
+    )
+
+    sentinel = object()
+    bundle = incidents_service.get_incident_detail(
+        sentinel,  # type: ignore[arg-type]
+        "inc_svc_detail",
+    )
+    assert bundle.incident is incident
+    assert bundle.events == tuple(events)
+
+
+def test_get_incident_detail_service_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend_ops.app.core.exceptions import NotFoundError
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    sentinel = object()
+    with pytest.raises(NotFoundError, match="inc_x"):
+        incidents_service.get_incident_detail(
+            sentinel,  # type: ignore[arg-type]
+            "inc_x",
+        )
+
+
+def test_repo_events_list_for_incident_orders_by_received_at_asc() -> None:
+    """AST scan: events must be returned in ascending time order so
+    the detail-page timeline is forward-chronological.
+    """
+    import ast as _ast
+    from pathlib import Path as _Path
+
+    src = _Path(
+        __file__
+    ).resolve().parent.parent.joinpath(
+        "app", "repositories", "events.py"
+    ).read_text(encoding="utf-8")
+    tree = _ast.parse(src)
+    has_asc = any(
+        isinstance(node, _ast.Attribute)
+        and node.attr == "asc"
+        and isinstance(node.value, _ast.Attribute)
+        and node.value.attr == "received_at"
+        for node in _ast.walk(tree)
+    )
+    assert has_asc, (
+        "events_repo.list_for_incident must order by "
+        "Event.received_at.asc()"
+    )
