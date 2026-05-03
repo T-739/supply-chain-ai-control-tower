@@ -196,7 +196,7 @@ def test_append_audit_log_rejects_empty_event_name() -> None:
 
 
 def test_route_surface_matches_m2_8_expectation() -> None:
-    """The M2.8 product surface is exactly:
+    """The M3.6b product surface is exactly:
 
     - GET  /ops/health                                       (M1 health)
     - POST /ops/incidents                                    (M2.2 create incident)
@@ -206,6 +206,7 @@ def test_route_surface_matches_m2_8_expectation() -> None:
     - POST /ops/incidents/{incident_id}/status-transition    (M2.6 status transition)
     - POST /ops/incidents/{incident_id}/human-decision       (M2.7 sign decision)
     - GET  /ops/incidents/{incident_id}/audit                (M2.8 audit timeline)
+    - POST /ops/incidents/{incident_id}/run-recommendation   (M3.6b run recommendation)
 
     FastAPI's built-in `/docs`, `/redoc`, `/openapi.json`, and
     `/docs/oauth2-redirect` routes are filtered out — they are framework
@@ -236,6 +237,7 @@ def test_route_surface_matches_m2_8_expectation() -> None:
         ("/ops/incidents/{incident_id}/status-transition", "POST"),
         ("/ops/incidents/{incident_id}/human-decision", "POST"),
         ("/ops/incidents/{incident_id}/audit", "GET"),
+        ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
     }
     assert paths_methods == expected, (
         "M2.8 product route surface must be exactly "

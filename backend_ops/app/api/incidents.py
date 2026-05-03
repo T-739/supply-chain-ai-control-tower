@@ -35,10 +35,12 @@ wired to demo identity in a later slice.
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Query, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend_ops.app.api.dependencies import resolve_demo_user
 from backend_ops.app.core import ids
+from backend_ops.app.core.exceptions import ConflictError
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.operations import (
@@ -59,9 +61,16 @@ from backend_ops.app.schemas.operations import (
     IncidentStatusTransitionRequest,
     IncidentStatusTransitionResponse,
 )
+from backend_ops.app.schemas.recommendations import (
+    GovernanceTruth,
+    PolicyDecisionRead,
+    RecommendationRead,
+    RunRecommendationResponse,
+)
 from backend_ops.app.services import events as events_service
 from backend_ops.app.services import human_decisions as human_decisions_service
 from backend_ops.app.services import incidents as incidents_service
+from backend_ops.app.services import recommendations as recommendations_service
 
 router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
 
@@ -223,6 +232,76 @@ def sign_human_decision(
     return HumanDecisionCreateResponse(
         human_decision=HumanDecisionRead.model_validate(signed.human_decision),
         audit_log_id=signed.audit_log.id,
+    )
+
+
+@router.post(
+    "/{incident_id}/run-recommendation",
+    response_model=RunRecommendationResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def run_recommendation(
+    incident_id: str,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+) -> RunRecommendationResponse:
+    """Run the M3 stockout recommendation pipeline for one incident.
+
+    Composes the M3.4 stockout rules kernel and the M3.5 policy gate
+    via `services.recommendations.run_stockout_recommendation`, then
+    persists exactly one `recommendations` row, one `policy_decisions`
+    row, and one `audit_logs` row (`event_name="recommendation.run"`)
+    in the request transaction. The `RunRecommendationResponse`
+    returns the run-pair plus the audit event name.
+
+    Demo identity is resolved from the `X-Demo-User-Email` header
+    (ADR-005); missing / unknown / inactive users get 401. The audit
+    row records `actor_type="USER"` and `actor_id=user.id`. The
+    underlying service accepts `actor_type="SYSTEM"` for non-HTTP
+    callers (e.g. a future cron tick), but this operator-triggered
+    route always passes `USER`.
+
+    Errors:
+    - Missing incident → 404 (`NotFoundError` handler).
+    - Non-stockout incident, invalid severity, invalid actor → 409
+      (`ConflictError` handler).
+    - DB-level uniqueness collision (the
+      `uq_policy_decisions_recommendation_id` constraint from M3.2)
+      → 409 via local `IntegrityError` translation. Practically
+      unreachable because each call generates fresh IDs, but the
+      translation keeps the error contract honest if a future caller
+      somehow reuses an id.
+    """
+    try:
+        result = recommendations_service.run_stockout_recommendation(
+            session,
+            incident_id,
+            actor_type="USER",
+            actor_id=user.id,
+        )
+    except IntegrityError as exc:  # pragma: no cover - defensive
+        raise ConflictError(
+            "recommendation/policy run-pair could not be persisted "
+            "because a uniqueness constraint was violated"
+        ) from exc
+
+    recommendation = RecommendationRead(
+        id=result.recommendation.id,
+        incident_id=result.recommendation.incident_id,
+        governance_truth=GovernanceTruth.model_validate(
+            result.recommendation.governance_truth_json
+        ),
+        operations_output_json=result.recommendation.operations_output_json,
+        cost_output_json=result.recommendation.cost_output_json,
+        retrieval_evidence_json=result.recommendation.retrieval_evidence_json,
+        model_version=result.recommendation.model_version,
+        policy_version=result.recommendation.policy_version,
+        created_at=result.recommendation.created_at,
+    )
+    policy_decision = PolicyDecisionRead.model_validate(result.policy_decision)
+    return RunRecommendationResponse(
+        recommendation=recommendation,
+        policy_decision=policy_decision,
     )
 
 

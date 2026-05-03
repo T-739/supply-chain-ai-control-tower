@@ -699,6 +699,7 @@ def test_no_new_route_registered_in_m3_4() -> None:
         "/ops/incidents/{incident_id}/status-transition",
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
+        "/ops/incidents/{incident_id}/run-recommendation",
     }
     actual_paths = {
         route.path for route in app.routes

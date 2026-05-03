@@ -57,15 +57,17 @@ def test_health_reports_configured_when_db_url_set(
 
 
 def test_only_expected_write_routes_registered() -> None:
-    """M2.7 write surface:
+    """M3.6b write surface (POST only):
     - POST /ops/incidents
     - POST /ops/incidents/{incident_id}/events
     - POST /ops/incidents/{incident_id}/status-transition
     - POST /ops/incidents/{incident_id}/human-decision
+    - POST /ops/incidents/{incident_id}/run-recommendation
 
-    No PUT/PATCH/DELETE allowed on `backend_ops`. Audit-timeline
-    and recommendation routes belong to later slices and must
-    arrive with their own surface update.
+    No PUT/PATCH/DELETE allowed on `backend_ops`. Future write
+    routes (action execution, observed outcome, evidence export)
+    belong to later slices and must arrive with their own surface
+    update.
     """
     observed: set[tuple[str, str]] = set()
     for route in app.routes:
@@ -79,6 +81,7 @@ def test_only_expected_write_routes_registered() -> None:
         ("/ops/incidents/{incident_id}/events", "POST"),
         ("/ops/incidents/{incident_id}/status-transition", "POST"),
         ("/ops/incidents/{incident_id}/human-decision", "POST"),
+        ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
     }
     assert observed == expected, (
         "backend_ops write surface must be exactly "

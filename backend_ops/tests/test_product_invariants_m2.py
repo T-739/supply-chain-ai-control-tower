@@ -128,6 +128,8 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/incidents/{incident_id}/status-transition", "POST"),
     ("/ops/incidents/{incident_id}/human-decision", "POST"),
     ("/ops/incidents/{incident_id}/audit", "GET"),
+    # M3.6b — operator-triggered run-recommendation endpoint.
+    ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
 }
 
 _FRAMEWORK_PATHS = {
@@ -893,19 +895,20 @@ def test_invariant_11_audit_timeline_does_not_append_audit() -> None:
 
 _FUTURE_MILESTONE_TOKENS = {
     # M3 has begun (M3.1b introduces `recommendation` and
-    # `policy_decision` symbols in `schemas/recommendations.py` and
-    # `core/recommendation_constants.py`). The M3 tokens are
-    # therefore no longer "future-milestone" leaks. Routes for M3.6
-    # (`/run-recommendation`) are still guarded by
-    # `_FUTURE_ROUTE_PATH_FRAGMENTS` below until that slice lands.
+    # `policy_decision` symbols, M3.6b lands the
+    # `/run-recommendation` route). The M3 tokens are therefore no
+    # longer "future-milestone" leaks; the authoritative pin for the
+    # M3.6b route is `EXPECTED_ROUTE_SURFACE` above.
     # M5
     "action_attempt",
     "observed_outcome",
 }
 
 _FUTURE_ROUTE_PATH_FRAGMENTS = (
-    "/recommendations",
-    "/recommendation",
+    # M3.6b landed `/run-recommendation`, so `/recommendation` and
+    # `/recommendations` are no longer blockable substrings — the
+    # `EXPECTED_ROUTE_SURFACE` set above is the authoritative pin
+    # for the M3.6b route. Remaining fragments still guard M5 / M7.
     "/policy-decisions",
     "/actions",
     "/action-attempts",
