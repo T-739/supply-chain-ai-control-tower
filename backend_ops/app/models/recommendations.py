@@ -40,6 +40,7 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend_ops.app.core.recommendation_constants import (
+    POLICY_REASON_CODES,
     POLICY_ROUTES,
     RISK_LEVELS,
 )
@@ -146,6 +147,14 @@ class PolicyDecision(Base):
         CheckConstraint(
             _in_clause("risk_level", RISK_LEVELS),
             name="ck_policy_decisions_risk_level",
+        ),
+        # Pre-M4 hardening (migration 0009_pre_m4_guards) — locks
+        # the M3.5 closed reason-code vocabulary at the DB layer in
+        # parallel with the SQLAlchemy `Literal` enforcement at the
+        # schema layer.
+        CheckConstraint(
+            _in_clause("reason_code", POLICY_REASON_CODES),
+            name="ck_policy_decisions_reason_code",
         ),
         Index("ix_policy_decisions_incident_id", "incident_id"),
         Index("ix_policy_decisions_route", "route"),

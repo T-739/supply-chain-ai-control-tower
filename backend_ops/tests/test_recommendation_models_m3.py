@@ -306,14 +306,27 @@ def test_policy_decisions_risk_level_check_lists_exactly_three_values() -> None:
         assert forbidden not in sql
 
 
-def test_policy_decisions_has_no_reason_code_check() -> None:
-    # Closed reason-code vocabulary is owned by M3.5; M3.2 must not
-    # smuggle it in. Asserting absence keeps the boundary explicit.
+def test_policy_decisions_reason_code_check_lists_exactly_five_values() -> None:
+    """Pre-M4 hardening (migration 0009) added
+    `ck_policy_decisions_reason_code` with the closed M3.5
+    vocabulary. The model carries the matching `CheckConstraint`
+    so a fresh `metadata.create_all(engine)` (test fixtures that
+    bypass Alembic) still applies the constraint.
+    """
     checks = _check_constraints("policy_decisions")
-    for name in checks:
-        assert "reason_code" not in name, (
-            f"M3.2 must not constrain reason_code; found {name!r}"
-        )
+    check = checks.get("ck_policy_decisions_reason_code")
+    assert check is not None, sorted(checks)
+    sql = str(check.sqltext)
+    for v in (
+        "HIGH_SEVERITY",
+        "SLA_RISK",
+        "COST_RISK",
+        "NO_FEASIBLE_ACTION",
+        "WITHIN_AUTO_THRESHOLD",
+    ):
+        assert f"'{v}'" in sql, v
+    for forbidden in ("'AUTO_OK'", "'BYPASS'", "'DEFER'", "'OK'"):
+        assert forbidden not in sql
 
 
 # --- Cross-cutting: no future-milestone tables on metadata -----------------

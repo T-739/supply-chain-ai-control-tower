@@ -416,6 +416,7 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
         "0006_recommendation_guards.py",
         "0007_prompt_versions.py",
         "0008_llm_call_logs.py",
+        "0009_pre_m4_guards.py",
     ]
 
 
