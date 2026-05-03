@@ -91,8 +91,13 @@ def test_recommendations_columns_match_rfc_minimal_field_set() -> None:
         "policy_version",
         "created_at",
         # Beyond RFC §10.4 — added in M3.9a as a nullable FK to
-        # `prompt_versions.id`. M3.9b will start populating it.
+        # `prompt_versions.id`. M3.9b populates it on every fresh
+        # recommendation.
         "prompt_version_id",
+        # Beyond RFC §10.4 — added in M3.10a as a nullable FK to
+        # `llm_call_logs.id`. Stays NULL until an explicit M3.10b+
+        # slice wires the LLM seam.
+        "llm_call_log_id",
     }
 
 
@@ -160,13 +165,15 @@ def test_recommendations_has_no_status_column() -> None:
     assert "recommendation_status" not in cols
 
 
-def test_recommendations_has_no_llm_call_log_field_yet() -> None:
-    # M3.9a added the nullable `prompt_version_id` FK. The
-    # `llm_call_log_id` FK is still M3.10 territory.
-    cols = _column_names("recommendations")
-    assert "llm_call_log_id" not in cols, (
-        "llm_call_log_id must not exist on recommendations until M3.10"
-    )
+def test_recommendations_llm_call_log_id_is_nullable() -> None:
+    """M3.10a added a nullable `llm_call_log_id` FK as a placeholder.
+    The M3.6/M3.9b service does NOT populate it; every fresh
+    recommendation continues to leave it NULL until an explicit
+    M3.10b+ slice wires an optional LLM seam.
+    """
+    table = _table("recommendations")
+    assert "llm_call_log_id" in _column_names("recommendations")
+    assert table.c.llm_call_log_id.nullable is True
 
 
 def test_recommendations_has_no_action_or_execution_fields() -> None:
@@ -319,12 +326,11 @@ def test_metadata_does_not_contain_action_attempts_or_observed_outcomes() -> Non
         )
 
 
-def test_metadata_does_not_contain_llm_call_logs_yet() -> None:
-    # M3.9a registered `prompt_versions`; `llm_call_logs` is still
-    # M3.10 territory.
-    assert "llm_call_logs" not in Base.metadata.tables, (
-        "llm_call_logs must not be registered until M3.10."
-    )
+def test_metadata_contains_llm_call_logs_after_m3_10a() -> None:
+    # M3.9a registered `prompt_versions`; M3.10a registered
+    # `llm_call_logs` (placeholder only — service / endpoint
+    # behavior is unchanged).
+    assert "llm_call_logs" in Base.metadata.tables
 
 
 # --- Boundary check: model module imports ----------------------------------

@@ -644,6 +644,8 @@ def test_no_unexpected_db_table_after_m3_7() -> None:
         "policy_decisions",
         # M3.9a — registry metadata only, no service binding yet.
         "prompt_versions",
+        # M3.10a — placeholder only; no service binding yet.
+        "llm_call_logs",
     }
     assert set(Base.metadata.tables) == expected
 

@@ -170,8 +170,8 @@ def test_live_alembic_downgrade_upgrade_rebuild(live_clean_db: str) -> None:
         version = session.execute(
             text("SELECT version_num FROM alembic_version")
         ).scalar_one()
-    assert version == "0007_prompt_versions", (
-        "expected head 0007_prompt_versions; "
+    assert version == "0008_llm_call_logs", (
+        "expected head 0008_llm_call_logs; "
         f"saw {version!r}"
     )
 
@@ -787,4 +787,76 @@ def test_live_run_recommendation_binds_prompt_version_id(
     assert bound == STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID, (
         f"recommendation must bind to the seeded prompt version; "
         f"saw prompt_version_id={bound!r}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# M3.10a — llm_call_logs placeholder (live)
+# ---------------------------------------------------------------------------
+
+
+def test_live_llm_call_logs_table_accepts_insert_and_recommendation_keeps_null(
+    freshly_seeded_db: str,
+) -> None:
+    """Sanity-check the M3.10a placeholder against real Postgres:
+
+    - `llm_call_logs` exists and accepts a valid row referencing the
+      seeded prompt version.
+    - A normal `run_stockout_recommendation` call still inserts a
+      recommendation with `llm_call_log_id = NULL` (the M3.6/M3.9b
+      service is unchanged in M3.10a).
+    """
+    from backend_ops.app.core.prompt_version_constants import (
+        STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+
+    # Insert a valid llm_call_logs row tied to the seeded prompt
+    # version. This is the *only* place this test (or anywhere in
+    # M3.10a) writes to the table; no service or kernel does.
+    log_id = "llm_test_probe_001"
+    with session_scope(url) as session:
+        session.execute(
+            text(
+                "INSERT INTO llm_call_logs ("
+                "id, prompt_version_id, model, "
+                "token_estimate, latency_ms, call_status"
+                ") VALUES ("
+                ":id, :pv_id, 'no-op-test-model', "
+                ":tokens, :latency, 'RECORDED'"
+                ")"
+            ),
+            {
+                "id": log_id,
+                "pv_id": STOCKOUT_RECOMMENDER_PROMPT_VERSION_ID,
+                "tokens": 0,
+                "latency": 0,
+            },
+        )
+
+    # Verify the row landed.
+    with session_scope(url) as session:
+        present = session.execute(
+            text("SELECT id FROM llm_call_logs WHERE id = :id"),
+            {"id": log_id},
+        ).scalar_one()
+    assert present == log_id
+
+    # Run a recommendation against a seeded stockout incident and
+    # verify the new `llm_call_log_id` column stays NULL — the
+    # M3.6/M3.9b service does not bind to it in M3.10a.
+    incident_id = _first_seeded_stockout_incident_id()
+    rec_id, _, _ = _run_stockout_against_real_db(incident_id)
+    with session_scope(url) as session:
+        bound = session.execute(
+            text(
+                "SELECT llm_call_log_id FROM recommendations "
+                "WHERE id = :id"
+            ),
+            {"id": rec_id},
+        ).scalar_one()
+    assert bound is None, (
+        "M3.10a service binding must remain NULL; "
+        f"saw llm_call_log_id={bound!r}"
     )

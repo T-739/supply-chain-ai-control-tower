@@ -30,17 +30,16 @@ ALLOWED_TABLES = {
     "policy_decisions",
     # Prompt registry (M3.9a)
     "prompt_versions",
+    # LLM call log placeholder (M3.10a)
+    "llm_call_logs",
 }
 
-# After M3.2 the M3 tables (`recommendations`, `policy_decisions`) are
-# legitimately registered on `Base.metadata`. After M3.9a
-# `prompt_versions` is too. The remaining entries below are still
-# future-only.
+# After M3.10a `llm_call_logs` is legitimately registered. The
+# remaining entries below are still future-only.
 FORBIDDEN_FUTURE_TABLES = {
     "action_attempts",
     "observed_outcomes",
     "evidence_exports",
-    "llm_call_logs",
     "supply_networks",
     "suppliers",
     "warehouses",

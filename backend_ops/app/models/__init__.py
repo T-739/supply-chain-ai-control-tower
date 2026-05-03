@@ -15,6 +15,7 @@ from backend_ops.app.models.operations import (
     HumanDecision,
     Incident,
 )
+from backend_ops.app.models.llm_call_logs import LLMCallLog
 from backend_ops.app.models.prompt_versions import PromptVersion
 from backend_ops.app.models.recommendations import (
     PolicyDecision,
@@ -33,4 +34,5 @@ __all__ = [
     "Recommendation",
     "PolicyDecision",
     "PromptVersion",
+    "LLMCallLog",
 ]

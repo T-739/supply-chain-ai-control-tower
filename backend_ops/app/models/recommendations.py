@@ -59,6 +59,9 @@ class Recommendation(Base):
         Index(
             "ix_recommendations_prompt_version_id", "prompt_version_id"
         ),
+        Index(
+            "ix_recommendations_llm_call_log_id", "llm_call_log_id"
+        ),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
@@ -76,6 +79,16 @@ class Recommendation(Base):
     prompt_version_id: Mapped[str | None] = mapped_column(
         String(64),
         ForeignKey("prompt_versions.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    # Beyond RFC §10.4 — nullable FK introduced in M3.10a as a
+    # placeholder for a future optional LLM seam binding. M3.6/M3.9b
+    # service is intentionally NOT changed in M3.10a, so every fresh
+    # recommendation continues to insert this column as NULL until
+    # an explicit M3.10b (or later) slice wires the LLM seam.
+    llm_call_log_id: Mapped[str | None] = mapped_column(
+        String(64),
+        ForeignKey("llm_call_logs.id", ondelete="RESTRICT"),
         nullable=True,
     )
     # Immutable JSONB snapshot of the GovernanceTruth shape pinned by

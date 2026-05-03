@@ -415,6 +415,7 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
         "0005_recommendations.py",
         "0006_recommendation_guards.py",
         "0007_prompt_versions.py",
+        "0008_llm_call_logs.py",
     ]
 
 
@@ -436,12 +437,14 @@ def test_no_new_route_after_m3_9b() -> None:
     assert actual == expected
 
 
-def test_no_llm_call_logs_or_action_or_outcome_table_after_m3_9b() -> None:
+def test_no_action_or_outcome_or_export_table_after_m3_9b() -> None:
+    """M3.10a registered `llm_call_logs` as a placeholder, so it is
+    no longer a forbidden future table. Action / outcome / evidence
+    export tables are still M5 / M7 territory."""
     from backend_ops.app import models  # noqa: F401  registers metadata
     from backend_ops.app.db.base import Base
 
     for forbidden in (
-        "llm_call_logs",
         "action_attempts",
         "observed_outcomes",
         "evidence_exports",

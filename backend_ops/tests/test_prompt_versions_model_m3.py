@@ -188,19 +188,18 @@ def test_recommendations_prompt_version_id_is_indexed() -> None:
     assert frozenset({"prompt_version_id"}) in indexed
 
 
-def test_recommendations_does_not_have_llm_call_log_id_yet() -> None:
+def test_recommendations_has_llm_call_log_id_nullable_after_m3_10a() -> None:
     cols = _column_names("recommendations")
-    assert "llm_call_log_id" not in cols, (
-        "llm_call_log_id is M3.10; M3.9a must not add it."
-    )
+    assert "llm_call_log_id" in cols
+    table = _table("recommendations")
+    assert table.c.llm_call_log_id.nullable is True
 
 
-# --- Cross-cutting: no M5 / M3.10 leakage on metadata ---------------------
+# --- Cross-cutting: no M5 leakage on metadata -----------------------------
 
 
-def test_metadata_does_not_contain_llm_call_logs_or_action_or_outcome() -> None:
+def test_metadata_does_not_contain_action_or_outcome_or_export() -> None:
     for forbidden in (
-        "llm_call_logs",
         "action_attempts",
         "observed_outcomes",
         "evidence_exports",

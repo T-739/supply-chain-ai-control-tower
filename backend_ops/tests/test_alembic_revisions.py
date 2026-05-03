@@ -28,20 +28,21 @@ REV_AUDIT_TRIGGER = "0004_audit_logs_append_only"
 REV_RECOMMENDATIONS = "0005_recommendations"
 REV_RECOMMENDATION_GUARDS = "0006_recommendation_guards"
 REV_PROMPT_VERSIONS = "0007_prompt_versions"
+REV_LLM_CALL_LOGS = "0008_llm_call_logs"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
 RECOMMENDATION_TABLES = {"recommendations", "policy_decisions"}
 
 # After M3.2 the M3 tables (`recommendations`, `policy_decisions`) are
-# legitimately created by 0005, and after M3.9a `prompt_versions` is
-# legitimately created by 0007. The remaining entries below are still
-# future-only.
+# legitimately created by 0005, after M3.9a `prompt_versions` is
+# legitimately created by 0007, and after M3.10a `llm_call_logs` is
+# legitimately created by 0008. The remaining entries below are
+# still future-only.
 FORBIDDEN_FUTURE_TABLES = {
     "action_attempts",
     "observed_outcomes",
     "evidence_exports",
-    "llm_call_logs",
     "supply_networks",
     "suppliers",
     "warehouses",
@@ -92,11 +93,11 @@ def _executable_section(file_name: str) -> str:
 ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
 
 
-def test_alembic_heads_reports_prompt_versions_as_head() -> None:
+def test_alembic_heads_reports_llm_call_logs_as_head() -> None:
     # ScriptDirectory.get_heads() returns a list, not a tuple. After
-    # M3.9a the head is `0007_prompt_versions`.
+    # M3.10a the head is `0008_llm_call_logs`.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_PROMPT_VERSIONS], (
+    assert heads == [REV_LLM_CALL_LOGS], (
         f"unexpected heads: {heads}"
     )
 
@@ -118,11 +119,12 @@ def test_every_revision_id_fits_alembic_version_num() -> None:
     )
 
 
-def test_revision_chain_is_linear_baseline_to_prompt_versions() -> None:
+def test_revision_chain_is_linear_baseline_to_llm_call_logs() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
     assert chain_top_down == [
+        REV_LLM_CALL_LOGS,
         REV_PROMPT_VERSIONS,
         REV_RECOMMENDATION_GUARDS,
         REV_RECOMMENDATIONS,
@@ -142,6 +144,7 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_recommendations = script.get_revision(REV_RECOMMENDATIONS)
     rev_rec_guards = script.get_revision(REV_RECOMMENDATION_GUARDS)
     rev_prompts = script.get_revision(REV_PROMPT_VERSIONS)
+    rev_llm = script.get_revision(REV_LLM_CALL_LOGS)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
@@ -161,6 +164,10 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     assert (
         rev_prompts is not None
         and rev_prompts.down_revision == REV_RECOMMENDATION_GUARDS
+    )
+    assert (
+        rev_llm is not None
+        and rev_llm.down_revision == REV_PROMPT_VERSIONS
     )
 
 
@@ -222,6 +229,7 @@ def test_0003_creates_only_initial_ops_tables() -> None:
         "0005_recommendations.py",
         "0006_recommendation_guards.py",
         "0007_prompt_versions.py",
+        "0008_llm_call_logs.py",
     ],
 )
 @pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
