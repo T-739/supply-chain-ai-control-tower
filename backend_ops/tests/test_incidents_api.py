@@ -1308,6 +1308,381 @@ def test_events_service_module_no_l1_imports_or_paths() -> None:
 # --- Detail-after-append integration in fake-session land -----------------
 
 
+# --- M2.8: GET /ops/incidents/{incident_id}/audit ------------------------
+
+
+def _orm_audit_log(
+    *,
+    id: str,
+    incident_id: str,
+    event_name: str,
+    actor_type: str = "SYSTEM",
+    actor_id: str | None = None,
+    created_offset_minutes: int = 0,
+    before_json: dict | None = None,
+    after_json: dict | None = None,
+) -> AuditLog:
+    base = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
+    row = AuditLog(
+        id=id,
+        incident_id=incident_id,
+        actor_type=actor_type,
+        actor_id=actor_id,
+        event_name=event_name,
+        before_json=before_json,
+        after_json=after_json,
+    )
+    row.created_at = base + timedelta(minutes=created_offset_minutes)
+    return row
+
+
+def test_audit_route_is_registered() -> None:
+    from starlette.routing import Route
+
+    paths_methods = {
+        (route.path, m)
+        for route in app.routes
+        if isinstance(route, Route)
+        for m in (route.methods or set())
+    }
+    assert (
+        "/ops/incidents/{incident_id}/audit",
+        "GET",
+    ) in paths_methods
+
+
+def test_audit_endpoint_returns_empty_when_no_audit_rows(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_audit_empty")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.audit_logs.list_for_incident",
+        lambda session, ident: [],
+    )
+
+    response = client.get("/ops/incidents/inc_audit_empty/audit")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"items": [], "count": 0}
+
+
+def test_audit_endpoint_returns_rows_in_chronological_order(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_audit_full")
+    # Build the four audit shapes M2 produces, in the order they would
+    # land for a typical incident lifecycle:
+    rows = [
+        _orm_audit_log(
+            id="aud_inc_created",
+            incident_id="inc_audit_full",
+            event_name="incident.created",
+            created_offset_minutes=0,
+            after_json={"incident_id": "inc_audit_full"},
+        ),
+        _orm_audit_log(
+            id="aud_evt_appended",
+            incident_id="inc_audit_full",
+            event_name="incident.event.appended",
+            created_offset_minutes=5,
+            after_json={
+                "incident_id": "inc_audit_full",
+                "event_id": "evt_001",
+                "event_type": "stockout.detected",
+                "source_type": "MANUAL",
+            },
+        ),
+        _orm_audit_log(
+            id="aud_status_tx",
+            incident_id="inc_audit_full",
+            event_name="incident.status.transitioned",
+            created_offset_minutes=10,
+            before_json={"status": "OPEN"},
+            after_json={
+                "incident_id": "inc_audit_full",
+                "previous_status": "OPEN",
+                "target_status": "WAITING_HUMAN",
+                "reason": None,
+            },
+        ),
+        _orm_audit_log(
+            id="aud_hd_signed",
+            incident_id="inc_audit_full",
+            event_name="incident.human_decision.signed",
+            actor_type="USER",
+            actor_id="user_ops_manager",
+            created_offset_minutes=15,
+            after_json={
+                "incident_id": "inc_audit_full",
+                "human_decision_id": "hdec_001",
+                "user_id": "user_ops_manager",
+                "role": "OPS_MANAGER",
+                "decision_type": "APPROVE",
+                "selected_action_type": None,
+                "rationale_present": False,
+            },
+        ),
+    ]
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.audit_logs.list_for_incident",
+        lambda session, ident: rows,
+    )
+
+    response = client.get("/ops/incidents/inc_audit_full/audit")
+    assert response.status_code == 200, response.text
+    body = response.json()
+
+    assert body["count"] == 4
+    assert [item["id"] for item in body["items"]] == [
+        "aud_inc_created",
+        "aud_evt_appended",
+        "aud_status_tx",
+        "aud_hd_signed",
+    ]
+    assert [item["event_name"] for item in body["items"]] == [
+        "incident.created",
+        "incident.event.appended",
+        "incident.status.transitioned",
+        "incident.human_decision.signed",
+    ]
+    # The user-signed row carries the operator identity from M2.7.
+    assert body["items"][3]["actor_type"] == "USER"
+    assert body["items"][3]["actor_id"] == "user_ops_manager"
+
+
+def test_audit_endpoint_404_when_incident_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.get("/ops/incidents/inc_does_not_exist/audit")
+    assert response.status_code == 404
+    assert "inc_does_not_exist" in response.json()["detail"]
+
+
+def test_audit_endpoint_response_excludes_unrelated_collections(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    incident = _orm_incident(id="inc_audit_only")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.audit_logs.list_for_incident",
+        lambda session, ident: [],
+    )
+
+    response = client.get("/ops/incidents/inc_audit_only/audit")
+    assert response.status_code == 200
+    body = response.json()
+    forbidden_top_keys = {
+        "events",
+        "human_decisions",
+        "recommendations",
+        "policy_decisions",
+        "actions",
+        "action_attempts",
+        "outcomes",
+        "observed_outcomes",
+        "incident",
+    }
+    assert not (forbidden_top_keys & set(body.keys())), (
+        "audit response leaked future-milestone fields: "
+        f"{forbidden_top_keys & set(body.keys())}"
+    )
+    assert set(body.keys()) == {"items", "count"}
+
+
+def test_audit_endpoint_does_not_call_commit_or_rollback(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _orm_incident(id="inc_audit_tx")
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.audit_logs.list_for_incident",
+        lambda session, ident: [],
+    )
+    response = client.get("/ops/incidents/inc_audit_tx/audit")
+    assert response.status_code == 200
+
+    session = fake_session_holder["session"]
+    # The dependency commits exactly once on a clean exit; no audit
+    # row was written.
+    assert session.commit_count == 1
+    assert session.rollback_count == 0
+    assert session.closed is True
+    assert session.added == []
+
+
+def test_audit_endpoint_404_path_does_not_double_commit(
+    client: TestClient,
+    fake_session_holder: dict,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    response = client.get("/ops/incidents/inc_missing/audit")
+    assert response.status_code == 404
+    session = fake_session_holder["session"]
+    assert session.commit_count <= 1
+    assert session.closed is True
+
+
+# --- Service-level direct call --------------------------------------------
+
+
+def test_get_audit_timeline_service_returns_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    incident = _orm_incident(id="inc_svc_audit")
+    rows = [
+        _orm_audit_log(
+            id="aud_a",
+            incident_id="inc_svc_audit",
+            event_name="incident.created",
+            created_offset_minutes=0,
+        ),
+        _orm_audit_log(
+            id="aud_b",
+            incident_id="inc_svc_audit",
+            event_name="incident.event.appended",
+            created_offset_minutes=2,
+        ),
+    ]
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: incident,
+    )
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.audit_logs.list_for_incident",
+        lambda session, ident: rows,
+    )
+
+    sentinel = object()
+    out = incidents_service.get_audit_timeline(
+        sentinel,  # type: ignore[arg-type]
+        "inc_svc_audit",
+    )
+    assert out == tuple(rows)
+
+
+def test_get_audit_timeline_service_raises_not_found(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from backend_ops.app.core.exceptions import NotFoundError
+
+    monkeypatch.setattr(
+        "backend_ops.app.repositories.incidents.get_by_id",
+        lambda session, ident: None,
+    )
+    sentinel = object()
+    with pytest.raises(NotFoundError, match="inc_x"):
+        incidents_service.get_audit_timeline(
+            sentinel,  # type: ignore[arg-type]
+            "inc_x",
+        )
+
+
+# --- Repository invariants (re-asserted near M2.8 changes) ----------------
+
+
+def test_audit_logs_repo_remains_append_only_after_m2_8() -> None:
+    """Re-assert the M2.1 contract: audit_logs repo exposes
+    insert/read only. The new GET endpoint must not have grown
+    update/delete helpers.
+    """
+    import importlib as _importlib
+
+    mod = _importlib.import_module("backend_ops.app.repositories.audit_logs")
+    src = open(mod.__file__, encoding="utf-8").read()
+    tree = ast.parse(src)
+    names = {
+        n.name
+        for n in tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not n.name.startswith("_")
+    }
+    assert names == {"add", "get_by_id", "list_for_incident"}, (
+        f"audit_logs repo must be insert/read only; got {names}."
+    )
+
+
+def test_incidents_repo_only_mutator_remains_set_status() -> None:
+    """The only mutating helper across `repositories/` is still
+    `incidents.set_status`. M2.8 is read-only.
+    """
+    import importlib as _importlib
+
+    mut_keywords = {"update", "delete", "remove", "drop", "patch", "set"}
+
+    incidents_mod = _importlib.import_module(
+        "backend_ops.app.repositories.incidents"
+    )
+    incidents_src = open(incidents_mod.__file__, encoding="utf-8").read()
+    incidents_tree = ast.parse(incidents_src)
+    incidents_public = {
+        n.name
+        for n in incidents_tree.body
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and not n.name.startswith("_")
+    }
+    mutating_in_incidents = sorted(
+        n
+        for n in incidents_public
+        if any(n.lower().startswith(k) or n.lower() == k for k in mut_keywords)
+    )
+    assert mutating_in_incidents == ["set_status"], (
+        "incidents repo must keep exactly one mutator (set_status); "
+        f"saw mutators: {mutating_in_incidents}; full surface: "
+        f"{sorted(incidents_public)}."
+    )
+
+
+def test_no_l1_imports_in_m2_8_changed_files() -> None:
+    forbidden_top_levels = {"evaluation", "action_code_mapper", "data"}
+    for rel in (
+        Path("app") / "services" / "incidents.py",
+        Path("app") / "schemas" / "operations.py",
+        Path("app") / "api" / "incidents.py",
+    ):
+        path = Path(__file__).resolve().parent.parent / rel
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    top = alias.name.split(".", 1)[0]
+                    assert top not in forbidden_top_levels, (
+                        f"{rel} imports forbidden L1 module {alias.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                if node.level and node.level > 0:
+                    continue
+                if node.module is None:
+                    continue
+                top = node.module.split(".", 1)[0]
+                assert top not in forbidden_top_levels, (
+                    f"{rel} imports forbidden L1 module {node.module}"
+                )
+
+
 # --- M2.6: status transition ---------------------------------------------
 
 

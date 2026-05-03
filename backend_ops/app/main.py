@@ -11,7 +11,7 @@ Local run (after `pip install -r backend_ops/requirements.txt`):
 
     uvicorn backend_ops.app.main:app --port 8002
 
-Surface as of M2.7:
+Surface as of M2.8:
 - `GET  /ops/health`                                          (M1)
 - `POST /ops/incidents`                                       (M2.2 — create + optional initial event)
 - `GET  /ops/incidents`                                       (M2.3 — queue list with filters)
@@ -20,8 +20,9 @@ Surface as of M2.7:
 - `POST /ops/incidents/{incident_id}/status-transition`       (M2.6 — status transition + audit row)
 - `POST /ops/incidents/{incident_id}/human-decision`          (M2.7 — sign decision + audit row;
                                                                 requires X-Demo-User-Email)
+- `GET  /ops/incidents/{incident_id}/audit`                   (M2.8 — append-only audit timeline)
 
-Audit timeline and recommendation routes are deferred to M2.8+
+Recommendation, action, and outcome routes are deferred to M3+
 slices.
 """
 

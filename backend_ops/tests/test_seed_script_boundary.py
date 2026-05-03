@@ -154,6 +154,7 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/ops/incidents/{incident_id}/events",
         "/ops/incidents/{incident_id}/status-transition",
         "/ops/incidents/{incident_id}/human-decision",
+        "/ops/incidents/{incident_id}/audit",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )

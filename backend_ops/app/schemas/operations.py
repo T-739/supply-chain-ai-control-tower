@@ -145,6 +145,28 @@ class IncidentListResponse(BaseModel):
     count: int
 
 
+class AuditTimelineResponse(BaseModel):
+    """Response body for `GET /ops/incidents/{incident_id}/audit`
+    (M2.8).
+
+    Carries the append-only audit rows for one incident in
+    chronological order (`created_at ASC`, then `id ASC` as
+    tiebreaker). The audit timeline is the single source of truth
+    for `audit_logs`; the M2.4 detail response deliberately
+    excludes them so callers can choose whether to fetch the
+    timeline alongside the detail page.
+
+    Per `PRODUCTIZATION_BOUNDARY.md` §2.8 / §4 the audit log is
+    append-only — there is no PUT/PATCH/DELETE counterpart for
+    these rows. M2.10 adds DB-level enforcement via a trigger.
+    """
+
+    model_config = ConfigDict(frozen=True)
+
+    items: list[AuditLogRead]
+    count: int
+
+
 class IncidentDetailResponse(BaseModel):
     """Response body for `GET /ops/incidents/{incident_id}` (M2.4).
 

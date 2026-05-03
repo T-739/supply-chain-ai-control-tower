@@ -29,6 +29,7 @@ from sqlalchemy.orm import Session
 
 from backend_ops.app.core.exceptions import ConflictError, NotFoundError
 from backend_ops.app.models.operations import AuditLog, Event, Incident
+from backend_ops.app.repositories import audit_logs as audit_logs_repo
 from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import incidents as incidents_repo
 from backend_ops.app.services import audit as audit_service
@@ -99,6 +100,25 @@ class IncidentDetail:
 
     incident: Incident
     events: tuple[Event, ...]
+
+
+def get_audit_timeline(
+    session: Session, incident_id: str
+) -> tuple[AuditLog, ...]:
+    """Return the audit timeline for one incident.
+
+    Validates that the incident exists (raising `NotFoundError` ->
+    404 via the M2.4 handler) before reading audit rows. Rows come
+    back in chronological order (`created_at ASC, id ASC`) — that
+    ordering lives in `audit_logs_repo.list_for_incident` so a
+    future change to the read shape (e.g. windowing) only edits
+    one place.
+
+    Per `PRODUCTIZATION_BOUNDARY.md` §2.8 the audit log is
+    append-only; this service exposes a read path only.
+    """
+    get_incident_or_raise(session, incident_id)
+    return tuple(audit_logs_repo.list_for_incident(session, incident_id))
 
 
 def get_incident_detail(

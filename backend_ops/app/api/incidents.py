@@ -1,6 +1,6 @@
 """Operations API incident routes.
 
-Surface as of M2.7:
+Surface as of M2.8:
 - `POST /ops/incidents`                                    — create incident (+ optional
                                                               initial event, + audit
                                                               row(s)). M2.2.
@@ -15,6 +15,9 @@ Surface as of M2.7:
                                                               decision + audit row.
                                                               Requires `X-Demo-User-Email`
                                                               header. M2.7.
+- `GET  /ops/incidents/{incident_id}/audit`                — read append-only audit
+                                                              timeline for the incident,
+                                                              ordered chronologically. M2.8.
 
 Routes stay thin — they generate IDs, call services, and translate
 ORM rows into Pydantic response schemas. All business logic lives
@@ -39,6 +42,8 @@ from backend_ops.app.core import ids
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.operations import (
+    AuditLogRead,
+    AuditTimelineResponse,
     EventAppendRequest,
     EventAppendResponse,
     EventRead,
@@ -251,6 +256,29 @@ def transition_incident_status(
         incident=IncidentRead.model_validate(transitioned.incident),
         audit_log_id=transitioned.audit_log.id,
     )
+
+
+@router.get(
+    "/{incident_id}/audit", response_model=AuditTimelineResponse
+)
+def get_audit_timeline(
+    incident_id: str,
+    session: Session = Depends(get_db_session),
+) -> AuditTimelineResponse:
+    """Return the append-only audit timeline for one incident.
+
+    Rows are ordered `created_at ASC, id ASC` so the M4.x audit
+    timeline view can render them as a forward-chronological
+    sequence. Per `PRODUCTIZATION_BOUNDARY.md` §2.8 the audit log
+    is append-only; there is no PUT/PATCH/DELETE counterpart and
+    M2.10 will add a DB trigger that rejects mutations.
+
+    Raises `NotFoundError` (mapped to 404 by the app-level handler)
+    when the incident does not exist.
+    """
+    rows = incidents_service.get_audit_timeline(session, incident_id)
+    items = [AuditLogRead.model_validate(row) for row in rows]
+    return AuditTimelineResponse(items=items, count=len(items))
 
 
 @router.get("/{incident_id}", response_model=IncidentDetailResponse)
