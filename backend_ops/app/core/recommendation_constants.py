@@ -79,3 +79,89 @@ EFFECTIVE_DECISION_NOT_EXECUTED_IN_M3: Final = "NOT_EXECUTED_IN_M3"
 # OracleTruth via the product schema is impossible at the type layer.
 
 ORACLE_TRUTH_SOURCE_L1_BENCHMARK_ONLY: Final = "L1_BENCHMARK_ONLY"
+
+# --- Stockout kernel action vocabulary (M3.4) ------------------------------
+#
+# The four bounded actions for stockout incidents per ADR-006
+# ("Allowed first-version actions"). The same string set already
+# exists in `backend_ops.app.models.operations.SELECTED_ACTION_TYPES`
+# (M1.6, used by the `human_decisions.selected_action_type` CHECK
+# constraint); the M3.4 kernel re-declares them here so the kernel
+# does not depend on the M2 model module — kernels stay pure (no DB
+# imports). Drift between the two declarations is locked by a kernel
+# test that asserts `STOCKOUT_ACTIONS == SELECTED_ACTION_TYPES`.
+
+STOCKOUT_ACTION_EXPEDITE: Final = "EXPEDITE"
+STOCKOUT_ACTION_TRANSFER: Final = "TRANSFER"
+STOCKOUT_ACTION_COMPENSATE: Final = "COMPENSATE"
+STOCKOUT_ACTION_NO_ACTION: Final = "NO_ACTION"
+
+STOCKOUT_ACTIONS: Final[tuple[str, ...]] = (
+    STOCKOUT_ACTION_EXPEDITE,
+    STOCKOUT_ACTION_TRANSFER,
+    STOCKOUT_ACTION_COMPENSATE,
+    STOCKOUT_ACTION_NO_ACTION,
+)
+
+# --- Stockout kernel metadata ---------------------------------------------
+#
+# Identifier written into `recommendations.model_version` (and into the
+# matching `GovernanceTruth.governance_version` field) for any
+# recommendation produced by the M3.4 stockout rules kernel. The
+# string also lives in the kernel draft's `retrieval_evidence_json`
+# so a downstream reader can identify the kernel that produced the
+# row without joining against `recommendations`.
+
+STOCKOUT_RULES_MODEL_VERSION: Final = "stockout_rules_v1"
+
+# Stable identifier for the GovernanceTruth `recommended_candidate_type`
+# field. The naming follows the M3 contract: it tells a reviewer that
+# this candidate came from the rules kernel (vs. an LLM proposal that
+# M3.7+ may add later).
+
+STOCKOUT_RECOMMENDED_CANDIDATE_TYPE: Final = "RULE_BASED_STOCKOUT_ACTION"
+
+# Deterministic default cost values used by the action selector when
+# the input does not carry a cost estimate. Picked so that, in the
+# tie-break case where both TRANSFER and EXPEDITE are feasible and
+# neither cost is supplied, TRANSFER is chosen by default (typical
+# real-world ordering: transferring stock is cheaper than expediting
+# new shipment).
+
+STOCKOUT_DEFAULT_TRANSFER_COST: Final = 100.0
+STOCKOUT_DEFAULT_EXPEDITE_COST: Final = 250.0
+STOCKOUT_DEFAULT_COMPENSATE_COST: Final = 75.0
+STOCKOUT_DEFAULT_NO_ACTION_COST: Final = 0.0
+
+# Kernel reason codes recorded into `operations_output_json.rationale_code`.
+# These describe *why the kernel picked the action*, not why the
+# policy gate routed (the policy reason-code vocabulary is owned by
+# M3.5).
+
+STOCKOUT_RATIONALE_NO_STOCKOUT: Final = "no_stockout"
+STOCKOUT_RATIONALE_TRANSFER_FEASIBLE: Final = "transfer_feasible"
+STOCKOUT_RATIONALE_EXPEDITE_FEASIBLE: Final = "expedite_feasible"
+STOCKOUT_RATIONALE_LOWER_COST_TRANSFER: Final = "both_feasible_transfer_cheaper"
+STOCKOUT_RATIONALE_LOWER_COST_EXPEDITE: Final = "both_feasible_expedite_cheaper"
+STOCKOUT_RATIONALE_COMPENSATE_FALLBACK: Final = "no_feasible_action_compensate"
+STOCKOUT_RATIONALE_NO_ACTION_FALLBACK: Final = "no_feasible_action_no_impact"
+
+# Stable rule-evidence ref strings emitted into the GovernanceTruth
+# evidence_refs and the `retrieval_evidence_json.evidence_refs` list.
+# Plain identifiers (no natural-language explanations) so they are
+# safe to render in logs, audit JSON, and the future Operator
+# Console without escaping.
+
+STOCKOUT_EVIDENCE_REF_STOCKOUT_UNITS: Final = "stockout_units"
+STOCKOUT_EVIDENCE_REF_AFFECTED_ORDERS: Final = "affected_order_count"
+STOCKOUT_EVIDENCE_REF_SLA_HOURS_REMAINING: Final = "sla_hours_remaining"
+STOCKOUT_EVIDENCE_REF_ALTERNATE_WAREHOUSE: Final = "alternate_warehouse"
+STOCKOUT_EVIDENCE_REF_EXPEDITE_AVAILABLE: Final = "expedite_available"
+STOCKOUT_EVIDENCE_REF_REVENUE_AT_RISK: Final = "revenue_at_risk"
+STOCKOUT_EVIDENCE_REF_COST_ESTIMATE: Final = "cost_estimate"
+
+# Marker recorded into `retrieval_evidence_json.mode` so a reader can
+# distinguish rules-only kernel output from any future
+# retrieval-augmented kernel.
+
+STOCKOUT_RETRIEVAL_MODE_RULES_ONLY: Final = "rules_only_no_retrieval"
