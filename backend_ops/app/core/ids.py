@@ -24,6 +24,8 @@ INCIDENT_ID_PREFIX = "inc"
 EVENT_ID_PREFIX = "evt"
 AUDIT_LOG_ID_PREFIX = "aud"
 HUMAN_DECISION_ID_PREFIX = "hdec"
+RECOMMENDATION_ID_PREFIX = "rec"
+POLICY_DECISION_ID_PREFIX = "pdec"
 
 
 def generate_id(prefix: str) -> str:
@@ -46,3 +48,11 @@ def generate_audit_log_id() -> str:
 
 def generate_human_decision_id() -> str:
     return generate_id(HUMAN_DECISION_ID_PREFIX)
+
+
+def generate_recommendation_id() -> str:
+    return generate_id(RECOMMENDATION_ID_PREFIX)
+
+
+def generate_policy_decision_id() -> str:
+    return generate_id(POLICY_DECISION_ID_PREFIX)

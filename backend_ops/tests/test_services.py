@@ -38,6 +38,10 @@ from backend_ops.app.services import incidents as incidents_service
 SERVICE_MODULES = (
     "backend_ops.app.services.audit",
     "backend_ops.app.services.incidents",
+    "backend_ops.app.services.events",
+    "backend_ops.app.services.human_decisions",
+    # M3.6a — recommendation run service.
+    "backend_ops.app.services.recommendations",
 )
 
 

@@ -37,7 +37,24 @@ def test_generate_audit_log_id_shape() -> None:
     assert re.fullmatch(r"aud_[0-9a-f]{32}", value), value
 
 
+def test_generate_recommendation_id_shape() -> None:
+    value = ids.generate_recommendation_id()
+    assert re.fullmatch(r"rec_[0-9a-f]{32}", value), value
+
+
+def test_generate_policy_decision_id_shape() -> None:
+    value = ids.generate_policy_decision_id()
+    assert re.fullmatch(r"pdec_[0-9a-f]{32}", value), value
+
+
 def test_consecutive_ids_differ() -> None:
     assert ids.generate_incident_id() != ids.generate_incident_id()
     assert ids.generate_event_id() != ids.generate_event_id()
     assert ids.generate_audit_log_id() != ids.generate_audit_log_id()
+    assert (
+        ids.generate_recommendation_id() != ids.generate_recommendation_id()
+    )
+    assert (
+        ids.generate_policy_decision_id()
+        != ids.generate_policy_decision_id()
+    )

@@ -512,13 +512,19 @@ ALLOWED_INCIDENT_AUDIT_EVENT_NAMES: frozenset[str] = frozenset(
         "incident.event.appended",
         "incident.status.transitioned",
         "incident.human_decision.signed",
+        # M3.6a — recommendation run service writes one audit row per
+        # `POST /ops/incidents/{id}/run-recommendation` call (the route
+        # itself lands in M3.6b). Per the M3.1a contract §6 this is
+        # the only new audit event name introduced in M3; `policy.decided`
+        # is intentionally NOT a second audit row.
+        "recommendation.run",
     }
 )
 
-# Match e.g. "incident.created", "incident.event.appended". A
-# permissive regex is fine because we collect every match and
-# diff against the whitelist.
-_INCIDENT_EVENT_RE = re.compile(r"^incident\.[a-z_.]+$")
+# Match e.g. "incident.created", "incident.event.appended",
+# "recommendation.run". A permissive regex is fine because we collect
+# every match and diff against the whitelist.
+_INCIDENT_EVENT_RE = re.compile(r"^(?:incident|recommendation)\.[a-z_.]+$")
 
 
 def _string_constants_outside_docstrings(tree: ast.AST) -> Iterable[str]:
@@ -584,6 +590,15 @@ _WRITE_SERVICE_FUNCTIONS: tuple[tuple[Path, str, int], ...] = (
     (SERVICES_DIR / "events.py", "append_event", 1),
     (SERVICES_DIR / "incidents.py", "transition_incident_status", 1),
     (SERVICES_DIR / "human_decisions.py", "sign_decision", 1),
+    # M3.6a — `run_stockout_recommendation` writes exactly one audit
+    # row (`recommendation.run`) per call. The M3.1a contract §6
+    # explicitly forbids splitting into a second `policy.decided`
+    # audit row in M3 without an Acceptance Matrix amendment.
+    (
+        SERVICES_DIR / "recommendations.py",
+        "run_stockout_recommendation",
+        1,
+    ),
 )
 
 
