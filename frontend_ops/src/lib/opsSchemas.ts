@@ -52,8 +52,9 @@ export const AuditActorTypeSchema = z.enum(['SYSTEM', 'USER', 'CONNECTOR']);
 export type AuditActorType = z.infer<typeof AuditActorTypeSchema>;
 
 /**
- * Decision / action enums — defined here for forward use by M4.6
- * (Decision Workspace) but not consumed by any read schema in M4.2.
+ * Decision / action enums — defined here for forward use by M4.7
+ * (Human Decision action UI) but not consumed by any read schema
+ * in M4.2.
  */
 export const HumanDecisionTypeSchema = z.enum([
   'APPROVE',

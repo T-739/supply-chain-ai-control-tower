@@ -29,67 +29,65 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.4 (Incident Queue)
+## Current scope — M4.5 (Incident Detail + Decision Workspace shell)
 
 M4.1 shipped the skeleton, M4.2 added the typed read API client,
-M4.3 added the demo user switcher. M4.4 makes the queue the product
-entry point:
+M4.3 added the demo user switcher, M4.4 made the queue the product
+entry point. M4.5 turns each queue row into a real detail page and
+sketches the Decision Workspace shell:
 
-- `src/lib/incidentQueue.ts` — pure helpers (`filterIncidents`,
-  `summarizeIncidents`, `distinctValues`, `formatTimestamp`,
-  `isSlaOverdue`) so the rendering component stays focused on UI
-  state and the filter / summary logic is easy to unit-test in M4.9.
-- `src/components/IncidentQueue.tsx` — client component that fetches
-  `GET /ops/incidents` once on mount via the existing
-  `fetchIncidents` helper, renders loading / error / empty / loaded
-  states, computes summary metrics (Total / Open / Waiting human /
-  High severity / Overdue SLA), and exposes client-side status /
-  severity / type / search filters built from the values present in
-  the loaded snapshot.
-- `src/app/page.tsx` — replaces the M4.1 intro lede with
-  `<IncidentQueue />`. The "workspace sections" cards from earlier
-  slices stay below as a status map of the M4 work.
+- `src/app/incidents/[incidentId]/page.tsx` — dynamic Next.js route
+  marked `dynamic = 'force-dynamic'` so `next build` does not try
+  to pre-render every incident id. The page is a thin wrapper that
+  hands the id to the client component.
+- `src/components/IncidentDetail.tsx` — client component. Fetches
+  `GET /ops/incidents/{incident_id}` via the existing
+  `fetchIncidentDetail` helper, renders one of loading / error /
+  not-found / loaded states, and shows: back link to queue,
+  incident header (title + id + severity/status badges), metadata
+  grid (type / SLA / created / updated / network / org), and the
+  forward-chronological event history with collapsible JSON
+  payloads.
+- `src/components/DecisionWorkspaceShell.tsx` — three placeholder
+  panels — Audit timeline (M4.6), Human decision (M4.7),
+  Recommendation (M4.8) — that describe what each future slice will
+  ship. **No fake data**, **no write controls**, **no recommendation
+  fetch**.
+- `src/lib/incidentDetail.ts` — pure helper (`formatEventPayload`)
+  for read-only payload pretty-printing.
+- `src/components/IncidentQueue.tsx` — the per-row "Open" affordance
+  is now a real `Link` to `/incidents/{id}` (replacing the M4.4
+  disabled button).
 
-The queue does **no fake data**, **no writes**, and **no detail
-routing** — the per-row "Open" affordance is a disabled button
-labelled `Open · M4.5`.
+### In scope for M4.5
 
-The previous M4.3 documentation (seeded users, header name,
-storage key) still applies and is unchanged below.
+- Dynamic detail route reachable from the queue.
+- One client fetch of `GET /ops/incidents/{id}` per mount; no
+  polling.
+- Loading / 404-not-found / generic error / loaded states with no
+  mock data on any path.
+- Read-only render of every documented field on `IncidentRead`
+  plus the events list from `IncidentDetailResponse`.
+- Decision Workspace shell with explicit "this lands in M4.x"
+  labels per panel.
 
-### In scope for M4.4
-
-- One client read of `GET /ops/incidents` per mount; no polling.
-- Loading / error / empty / loaded states with no mock data on any
-  path.
-- Summary metrics computed honestly from the loaded set
-  (`overdueSla` only counts incidents whose `sla_deadline_at` is
-  present and parseable and earlier than `now`).
-- Local-only filters (status / severity / incident_type / search
-  over title+id). The first three populate from values present in
-  the response, so they cannot drift from the backend's free-string
-  vocabulary for `severity` / `incident_type`.
-- Status and severity badges. Severity badge tone keys off
-  `LOW` / `MEDIUM` / `HIGH` (case-insensitive); other strings render
-  as a neutral badge so a future seed change does not break.
-
-### Out of scope for M4.4
+### Out of scope for M4.5
 
 The following deliberately do **not** ship in this slice:
 
-- A live Incident Detail route (M4.5) — the per-row "Open" button
-  is disabled and labelled `M4.5`.
-- Recommendation display or trigger (M4.5 / M4.8).
-- Human decision form (M4.6).
-- Audit Timeline rendering (M4.7).
-- Server-side pagination, sorting, or backend filter pushdown.
+- Recommendation read fetch — backend has no `GET` for the latest
+  recommendation/policy run-pair yet. Adding one is a future
+  backend slice (e.g. `GET /ops/incidents/{id}/recommendations/latest`)
+  that requires an explicit contract decision.
+- Audit timeline fetch / render (M4.6) — even though
+  `GET /ops/incidents/{id}/audit` exists, M4.5 does not call it to
+  keep the slice focused.
+- Human decision form / `POST .../human-decision` (M4.7).
+- Recommendation trigger button (M4.8).
 - Auto-refresh / polling.
+- Write-route client helpers.
 - Attaching `X-Demo-User-Email` to read calls — read routes do not
   require identity.
-- Write-route client helpers (none added in this slice).
-- Incident Detail (M4.5), Decision Workspace (M4.6), Audit Timeline
-  UI (M4.7), Recommendation trigger (M4.8), smoke tests (M4.9), and
-  Compose `operator_console` service (M4.10).
 
 No backend routes, no DB migrations, no imports from `backend/`,
 no reads of the L1 research core (`data/cases/`, `evaluation.py`,

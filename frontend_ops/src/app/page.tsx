@@ -7,9 +7,9 @@
  *
  * Sections still to land in later M4 slices:
  *   - M4.5 Incident Detail
- *   - M4.6 Decision Workspace (human decision form)
- *   - M4.7 Audit Timeline UI
- *   - M4.8 Recommendation trigger
+ *   - M4.6 Audit Timeline UI
+ *   - M4.7 Human Decision action UI
+ *   - M4.8 Run Recommendation trigger
  */
 
 import { IncidentQueue } from '@/components/IncidentQueue';
@@ -31,14 +31,14 @@ const PLACEHOLDERS: Placeholder[] = [
   },
   {
     title: 'Decision Workspace',
-    slice: 'M4.5 / M4.6 / M4.8',
+    slice: 'M4.5 / M4.7 / M4.8',
     description:
       'Per-incident detail with event context, evidence, governed recommendation, policy decision, and human-decision controls (approve / reject / override / request info). Rationale is required for reject and override.',
     status: 'pending',
   },
   {
     title: 'Audit Timeline',
-    slice: 'M4.7',
+    slice: 'M4.6',
     description:
       'Append-only audit view: events, recommendations, policy decisions, human decisions, status transitions. Read-only — the database trigger rejects updates and deletes.',
     status: 'pending',

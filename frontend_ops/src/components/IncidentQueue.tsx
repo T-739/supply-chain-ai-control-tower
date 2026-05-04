@@ -22,6 +22,7 @@
  * detail route lands in M4.5.
  */
 
+import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 
 import { OpsApiError, fetchIncidents } from '@/lib/opsApi';
@@ -349,14 +350,12 @@ function IncidentQueueTable({
                     <td>{formatTimestamp(row.created_at)}</td>
                     <td>{formatTimestamp(row.updated_at)}</td>
                     <td>
-                      <button
-                        type="button"
-                        className="incident-queue__detail-btn"
-                        disabled
-                        title="Incident detail page lands in M4.5"
+                      <Link
+                        href={`/incidents/${encodeURIComponent(row.id)}`}
+                        className="incident-queue__detail-link"
                       >
-                        Open · M4.5
-                      </button>
+                        Open
+                      </Link>
                     </td>
                   </tr>
                 );
