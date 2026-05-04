@@ -30,13 +30,21 @@ from backend_ops.app.core.prompt_version_constants import (
 )
 from backend_ops.app.models import (
     AuditLog,
+    Carrier,
+    CostPolicy,
+    CustomerZone,
     Event,
     HumanDecision,  # noqa: F401  (registered metadata even though unused here)
     Incident,
+    Inventory,
     Organization,
     PromptVersion,
     Role,
+    SlaPolicy,
+    Supplier,
+    SupplyNetwork,
     User,
+    Warehouse,
 )
 
 # ---------------------------------------------------------------------------
@@ -263,6 +271,181 @@ DEMO_STOCKOUT_INCIDENTS: list[dict[str, Any]] = [
 ]
 
 # ---------------------------------------------------------------------------
+# M6.3 — configurable-twin readiness fixtures.
+#
+# Deterministic seed for the new M6.1 network tables. Every row is
+# scoped to the existing demo organization and the new demo network.
+# Per the M6.3 prompt:
+# - existing M1-M5 seeded incidents are NOT linked to this network
+#   (their `network_id` stays NULL);
+# - no API for child resources is added in this slice;
+# - no new audit row is written by the seed for these fixtures
+#   (the `incident.seeded` audit is incident-scoped only and does
+#   not apply to non-incident configurable-twin state).
+# ---------------------------------------------------------------------------
+
+DEMO_SUPPLY_NETWORK: dict[str, Any] = {
+    "id": "net_demo_stockout",
+    "organization_id": DEMO_ORGANIZATION["id"],
+    "name": "Demo Stockout Network",
+    "description": (
+        "Deterministic configurable-twin fixture for the stockout demo."
+    ),
+    "is_active": True,
+}
+
+DEMO_WAREHOUSES: list[dict[str, Any]] = [
+    {
+        "id": "wh_demo_east",
+        "warehouse_code": "WH_EAST",
+        "name": "Demo East Warehouse",
+        "region": "East",
+        "capacity_units": 5000.0,
+    },
+    {
+        "id": "wh_demo_west",
+        "warehouse_code": "WH_WEST",
+        "name": "Demo West Warehouse",
+        "region": "West",
+        "capacity_units": 4000.0,
+    },
+]
+
+DEMO_SUPPLIERS: list[dict[str, Any]] = [
+    {
+        "id": "sup_demo_primary",
+        "supplier_code": "SUP_PRIMARY",
+        "name": "Demo Primary Supplier",
+        "region": "East",
+        "lead_time_days": 3.0,
+        "reliability_score": 0.9,
+    },
+    {
+        "id": "sup_demo_backup",
+        "supplier_code": "SUP_BACKUP",
+        "name": "Demo Backup Supplier",
+        "region": "West",
+        "lead_time_days": 5.0,
+        "reliability_score": 0.7,
+    },
+]
+
+DEMO_CARRIERS: list[dict[str, Any]] = [
+    {
+        "id": "car_demo_standard",
+        "carrier_code": "CAR_STANDARD",
+        "name": "Demo Standard Carrier",
+        "service_level": "STANDARD",
+        "reliability_score": 0.85,
+        "avg_delay_hours": 2.0,
+    },
+    {
+        "id": "car_demo_expedite",
+        "carrier_code": "CAR_EXPEDITE",
+        "name": "Demo Expedite Carrier",
+        "service_level": "EXPEDITE",
+        "reliability_score": 0.95,
+        "avg_delay_hours": 0.5,
+    },
+]
+
+DEMO_CUSTOMER_ZONES: list[dict[str, Any]] = [
+    {
+        "id": "zone_demo_urban",
+        "zone_code": "ZONE_URBAN",
+        "name": "Demo Urban Zone",
+        "region": "East",
+        # `priority_segment` has no closed DB vocabulary in M6.1; the
+        # values below are operator-friendly free-form labels.
+        "priority_segment": "STANDARD",
+    },
+    {
+        "id": "zone_demo_priority",
+        "zone_code": "ZONE_PRIORITY",
+        "name": "Demo Priority Zone",
+        "region": "West",
+        "priority_segment": "PRIORITY",
+    },
+]
+
+# Deterministic inventory rows. Two distinct SKUs across the two
+# warehouses give us:
+#   - one low-stock SKU (`SKU_DEMO_LOW`) at the East warehouse so a
+#     future stockout-generation slice can reason about it;
+#   - one healthy-stock SKU (`SKU_DEMO_HEALTHY`) at the West warehouse
+#     for the contrasting case.
+# `(warehouse_id, sku)` is unique per the M6.1 UNIQUE constraint.
+DEMO_INVENTORY: list[dict[str, Any]] = [
+    {
+        "id": "inv_demo_east_low",
+        "warehouse_id": "wh_demo_east",
+        "sku": "SKU_DEMO_LOW",
+        "quantity_on_hand": 5.0,
+        "reorder_point": 20.0,
+        "safety_stock": 10.0,
+    },
+    {
+        "id": "inv_demo_west_healthy",
+        "warehouse_id": "wh_demo_west",
+        "sku": "SKU_DEMO_HEALTHY",
+        "quantity_on_hand": 200.0,
+        "reorder_point": 50.0,
+        "safety_stock": 25.0,
+    },
+]
+
+# One cost-policy row per closed v0.1 action_type. The JSON shape is
+# deliberately permissive in M6.3 — M6.7 will lock the contract once
+# twin-context recommendation actually consumes these values.
+DEMO_COST_POLICIES: list[dict[str, Any]] = [
+    {
+        "id": "cp_demo_expedite",
+        "policy_name": "Demo Expedite Cost",
+        "action_type": "EXPEDITE",
+        "cost_parameters_json": {"per_unit": 5.0, "flat_fee": 50.0},
+    },
+    {
+        "id": "cp_demo_transfer",
+        "policy_name": "Demo Transfer Cost",
+        "action_type": "TRANSFER",
+        "cost_parameters_json": {"per_unit": 2.5, "flat_fee": 20.0},
+    },
+    {
+        "id": "cp_demo_compensate",
+        "policy_name": "Demo Compensate Cost",
+        "action_type": "COMPENSATE",
+        "cost_parameters_json": {"per_order": 25.0},
+    },
+    {
+        "id": "cp_demo_no_action",
+        "policy_name": "Demo No-Action Cost",
+        "action_type": "NO_ACTION",
+        "cost_parameters_json": {"per_order": 0.0},
+    },
+]
+
+# One zone-scoped SLA policy and one global priority-segment SLA
+# policy. `(network_id, policy_name)` is unique per the M6.1
+# UNIQUE constraint; `customer_zone_id` is nullable.
+DEMO_SLA_POLICIES: list[dict[str, Any]] = [
+    {
+        "id": "sla_demo_priority_zone",
+        "policy_name": "Demo Priority-Zone SLA",
+        "customer_zone_id": "zone_demo_priority",
+        "priority_segment": "PRIORITY",
+        "target_hours": 4.0,
+    },
+    {
+        "id": "sla_demo_global_standard",
+        "policy_name": "Demo Global Standard SLA",
+        "customer_zone_id": None,
+        "priority_segment": "STANDARD",
+        "target_hours": 24.0,
+    },
+]
+
+
+# ---------------------------------------------------------------------------
 # Build SQLAlchemy objects + run the seed
 # ---------------------------------------------------------------------------
 
@@ -276,6 +459,15 @@ class SeedObjects:
     events: list[Event] = field(default_factory=list)
     audit_logs: list[AuditLog] = field(default_factory=list)
     prompt_versions: list[PromptVersion] = field(default_factory=list)
+    # M6.3 — configurable-twin readiness fixtures.
+    supply_networks: list[SupplyNetwork] = field(default_factory=list)
+    suppliers: list[Supplier] = field(default_factory=list)
+    warehouses: list[Warehouse] = field(default_factory=list)
+    carriers: list[Carrier] = field(default_factory=list)
+    customer_zones: list[CustomerZone] = field(default_factory=list)
+    inventory: list[Inventory] = field(default_factory=list)
+    cost_policies: list[CostPolicy] = field(default_factory=list)
+    sla_policies: list[SlaPolicy] = field(default_factory=list)
 
 
 def _audit_payload(incident: dict[str, Any]) -> dict[str, Any]:
@@ -379,6 +571,113 @@ def build_seed_objects() -> SeedObjects:
         )
     ]
 
+    # --- M6.3 configurable-twin readiness fixtures ---------------------
+    supply_networks = [
+        SupplyNetwork(
+            id=DEMO_SUPPLY_NETWORK["id"],
+            organization_id=DEMO_SUPPLY_NETWORK["organization_id"],
+            name=DEMO_SUPPLY_NETWORK["name"],
+            description=DEMO_SUPPLY_NETWORK["description"],
+            is_active=DEMO_SUPPLY_NETWORK["is_active"],
+            created_at=SEED_TIMESTAMP,
+            updated_at=SEED_TIMESTAMP,
+        )
+    ]
+
+    suppliers = [
+        Supplier(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            supplier_code=row["supplier_code"],
+            name=row["name"],
+            region=row["region"],
+            lead_time_days=row["lead_time_days"],
+            reliability_score=row["reliability_score"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_SUPPLIERS
+    ]
+
+    warehouses = [
+        Warehouse(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            warehouse_code=row["warehouse_code"],
+            name=row["name"],
+            region=row["region"],
+            capacity_units=row["capacity_units"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_WAREHOUSES
+    ]
+
+    carriers = [
+        Carrier(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            carrier_code=row["carrier_code"],
+            name=row["name"],
+            service_level=row["service_level"],
+            reliability_score=row["reliability_score"],
+            avg_delay_hours=row["avg_delay_hours"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_CARRIERS
+    ]
+
+    customer_zones = [
+        CustomerZone(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            zone_code=row["zone_code"],
+            name=row["name"],
+            region=row["region"],
+            priority_segment=row["priority_segment"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_CUSTOMER_ZONES
+    ]
+
+    inventory = [
+        Inventory(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            warehouse_id=row["warehouse_id"],
+            sku=row["sku"],
+            quantity_on_hand=row["quantity_on_hand"],
+            reorder_point=row["reorder_point"],
+            safety_stock=row["safety_stock"],
+            created_at=SEED_TIMESTAMP,
+            updated_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_INVENTORY
+    ]
+
+    cost_policies = [
+        CostPolicy(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            policy_name=row["policy_name"],
+            action_type=row["action_type"],
+            cost_parameters_json=row["cost_parameters_json"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_COST_POLICIES
+    ]
+
+    sla_policies = [
+        SlaPolicy(
+            id=row["id"],
+            network_id=DEMO_SUPPLY_NETWORK["id"],
+            policy_name=row["policy_name"],
+            customer_zone_id=row["customer_zone_id"],
+            priority_segment=row["priority_segment"],
+            target_hours=row["target_hours"],
+            created_at=SEED_TIMESTAMP,
+        )
+        for row in DEMO_SLA_POLICIES
+    ]
+
     return SeedObjects(
         organization=org,
         roles=roles,
@@ -387,6 +686,14 @@ def build_seed_objects() -> SeedObjects:
         events=events,
         audit_logs=audit_logs,
         prompt_versions=prompt_versions,
+        supply_networks=supply_networks,
+        suppliers=suppliers,
+        warehouses=warehouses,
+        carriers=carriers,
+        customer_zones=customer_zones,
+        inventory=inventory,
+        cost_policies=cost_policies,
+        sla_policies=sla_policies,
     )
 
 
@@ -434,6 +741,31 @@ def seed_database(session: Session) -> dict[str, int]:
         if existing is None:
             session.add(prompt_version)
 
+    # --- M6.3 configurable-twin readiness fixtures ---------------------
+    # Order matters: supply_networks before its children. Inventory's
+    # composite FK to (warehouses) means warehouses must land before
+    # inventory; sla_policies' optional FK to customer_zones means
+    # customer_zones must land before sla_policies. We flush after the
+    # parents to make the FK targets visible.
+    for supply_network in objects.supply_networks:
+        session.merge(supply_network)
+    session.flush()
+    for supplier in objects.suppliers:
+        session.merge(supplier)
+    for warehouse in objects.warehouses:
+        session.merge(warehouse)
+    for carrier in objects.carriers:
+        session.merge(carrier)
+    for customer_zone in objects.customer_zones:
+        session.merge(customer_zone)
+    session.flush()
+    for inventory_row in objects.inventory:
+        session.merge(inventory_row)
+    for cost_policy in objects.cost_policies:
+        session.merge(cost_policy)
+    for sla_policy in objects.sla_policies:
+        session.merge(sla_policy)
+
     session.flush()
 
     return {
@@ -444,4 +776,13 @@ def seed_database(session: Session) -> dict[str, int]:
         "events": len(objects.events),
         "audit_logs": len(objects.audit_logs),
         "prompt_versions": len(objects.prompt_versions),
+        # M6.3 — configurable-twin readiness fixtures.
+        "supply_networks": len(objects.supply_networks),
+        "suppliers": len(objects.suppliers),
+        "warehouses": len(objects.warehouses),
+        "carriers": len(objects.carriers),
+        "customer_zones": len(objects.customer_zones),
+        "inventory": len(objects.inventory),
+        "cost_policies": len(objects.cost_policies),
+        "sla_policies": len(objects.sla_policies),
     }

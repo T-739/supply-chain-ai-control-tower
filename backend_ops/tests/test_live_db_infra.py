@@ -48,6 +48,19 @@ EXPECTED_SEED_COUNTS = {
     "human_decisions": 0,
     # M3.9b — single default stockout-recommender prompt version row.
     "prompt_versions": 1,
+    # M6.3 — configurable-twin readiness fixtures. One demo network
+    # in `org_demo_control_tower`, plus deterministic child rows
+    # across all seven M6.1 tables. None of these rows are linked to
+    # the existing seeded stockout incidents (M6.3 leaves
+    # `incidents.network_id IS NULL`).
+    "supply_networks": 1,
+    "suppliers": 2,
+    "warehouses": 2,
+    "carriers": 2,
+    "customer_zones": 2,
+    "inventory": 2,
+    "cost_policies": 4,
+    "sla_policies": 2,
 }
 
 ADR_005_EMAILS = {
@@ -251,6 +264,105 @@ def test_live_stockout_incidents_only(freshly_seeded_db: str) -> None:
         f"expected exactly one walkthrough incident; saw "
         f"{walkthrough_ids}"
     )
+
+
+# ---------------------------------------------------------------------------
+# M6.3 — configurable-twin readiness fixtures
+# ---------------------------------------------------------------------------
+#
+# The seed populates one supply network and a deterministic set of
+# child rows. None of these rows is linked to existing seeded
+# stockout incidents — the M6.3 contract leaves
+# `incidents.network_id IS NULL` for every seeded row.
+
+
+def test_live_seeded_supply_network_row_is_present(
+    freshly_seeded_db: str,
+) -> None:
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        row = session.execute(
+            text(
+                "SELECT id, organization_id, name, is_active "
+                "FROM supply_networks WHERE id = 'net_demo_stockout'"
+            )
+        ).one_or_none()
+    assert row is not None, "M6.3 seed must insert net_demo_stockout"
+    assert row[1] == "org_demo_control_tower"
+    assert row[2] == "Demo Stockout Network"
+    assert row[3] is True
+
+
+def test_live_seeded_incidents_are_not_linked_to_network(
+    freshly_seeded_db: str,
+) -> None:
+    """M6.3 invariant: existing M1-M5 seeded incidents continue to
+    carry `network_id IS NULL`. The `incidents.network_id` FK is
+    deferred per the M6.1 closeout (§3) and the M6.2 closeout (§9).
+    """
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        non_null = session.execute(
+            text(
+                "SELECT id, network_id FROM incidents "
+                "WHERE network_id IS NOT NULL"
+            )
+        ).all()
+    assert non_null == [], (
+        "M6.3 must not link seeded incidents to the network; saw "
+        f"{non_null}"
+    )
+
+
+@pytest.mark.parametrize(
+    "table,expected_count",
+    [
+        ("supply_networks", 1),
+        ("suppliers", 2),
+        ("warehouses", 2),
+        ("carriers", 2),
+        ("customer_zones", 2),
+        ("inventory", 2),
+        ("cost_policies", 4),
+        ("sla_policies", 2),
+    ],
+)
+def test_live_m6_3_fixture_table_count(
+    freshly_seeded_db: str, table: str, expected_count: int
+) -> None:
+    """The configurable-twin fixture tables match the M6.3
+    contract exactly after seed."""
+    assert _table_count(table) == expected_count
+
+
+def test_live_m6_3_inventory_includes_low_and_healthy_skus(
+    freshly_seeded_db: str,
+) -> None:
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        skus = {
+            row[0]
+            for row in session.execute(
+                text("SELECT sku FROM inventory")
+            ).all()
+        }
+    assert {"SKU_DEMO_LOW", "SKU_DEMO_HEALTHY"} <= skus
+
+
+def test_live_m6_3_cost_policies_cover_all_action_types(
+    freshly_seeded_db: str,
+) -> None:
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        action_types = {
+            row[0]
+            for row in session.execute(
+                text("SELECT action_type FROM cost_policies")
+            ).all()
+        }
+    assert action_types == {
+        "EXPEDITE", "TRANSFER", "COMPENSATE", "NO_ACTION",
+    }
 
 
 # ---------------------------------------------------------------------------

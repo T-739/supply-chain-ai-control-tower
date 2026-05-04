@@ -48,8 +48,22 @@ def main() -> int:
         "incidents",
         "events",
         "audit_logs",
+        # M3.9b prompt-version registry.
+        "prompt_versions",
+        # M6.3 configurable-twin readiness fixtures.
+        "supply_networks",
+        "suppliers",
+        "warehouses",
+        "carriers",
+        "customer_zones",
+        "inventory",
+        "cost_policies",
+        "sla_policies",
     ):
-        print(f"  {key} upserted: {summary[key]}")
+        # Defensive .get() — older summaries may omit later keys when
+        # the seed module is re-imported in a long-lived shell.
+        if key in summary:
+            print(f"  {key} upserted: {summary[key]}")
     return 0
 
 

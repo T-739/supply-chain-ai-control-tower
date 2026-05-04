@@ -318,6 +318,15 @@ def test_seed_database_returns_expected_summary() -> None:
         "events": len(DEMO_STOCKOUT_INCIDENTS),
         "audit_logs": len(DEMO_STOCKOUT_INCIDENTS),
         "prompt_versions": 1,
+        # M6.3 — configurable-twin readiness fixtures.
+        "supply_networks": 1,
+        "suppliers": 2,
+        "warehouses": 2,
+        "carriers": 2,
+        "customer_zones": 2,
+        "inventory": 2,
+        "cost_policies": 4,
+        "sla_policies": 2,
     }
 
 
@@ -326,11 +335,17 @@ def test_seed_database_uses_merge_for_every_non_prompt_version_object() -> None:
     seed_database(session)
     # Prompt versions take the insert-if-missing path (`session.add`),
     # not `session.merge`, so the merged-count contract excludes them.
+    # M6.3 — the configurable-twin readiness fixtures (1 network +
+    # 2 suppliers + 2 warehouses + 2 carriers + 2 customer_zones +
+    # 2 inventory + 4 cost_policies + 2 sla_policies = 17 rows) are
+    # merged via the same path as M1–M3 rows.
+    M6_3_FIXTURE_MERGE_COUNT = 1 + 2 + 2 + 2 + 2 + 2 + 4 + 2
     expected_merged = (
         1
         + len(DEMO_ROLES)
         + len(DEMO_USERS)
         + len(DEMO_STOCKOUT_INCIDENTS) * 3  # incident + event + audit
+        + M6_3_FIXTURE_MERGE_COUNT
     )
     assert len(session.merged) == expected_merged
     # Exactly one prompt version was inserted via add().
