@@ -29,66 +29,88 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.6 (Audit Timeline rendering)
+## Current scope — M4.7 (Human Decision action UI)
 
-M4.1–M4.5 built the skeleton, the typed read API client, the demo
-user switcher, the Incident Queue, and the Incident Detail page +
-Decision Workspace shell. M4.6 fills in the first of the shell's
-placeholders with a real read surface — the audit timeline:
+M4.1–M4.6 built the skeleton, the typed read API client, the demo
+user switcher, the Incident Queue, the Incident Detail page +
+Decision Workspace shell, and the read-only Audit Timeline. M4.7
+adds the **first frontend write surface** — the Human Decision
+action UI — and the supporting demo-identity / write-helper
+plumbing.
 
-- `src/components/AuditTimeline.tsx` — client component. Fetches
-  `GET /ops/incidents/{id}/audit` via the existing
-  `fetchIncidentAudit` helper, validates the response with the
-  existing Zod schema, and renders one of loading / error / empty /
-  loaded states. Each row shows the human label for the event,
-  the raw `event_name`, the actor (`SYSTEM` / `USER` / `CONNECTOR`
-  + optional `actor_id`), the `created_at` timestamp, the audit
-  row id, and collapsible pretty-printed `before_json` /
-  `after_json`.
-- `src/lib/auditTimeline.ts` — pure helpers (`eventLabel`,
-  `actorDisplay`, `formatAuditJson`). Contains the small label map
-  for known event names (`incident.created`,
-  `incident.event.appended`, `incident.status.transitioned`,
-  `incident.human_decision.signed`, `recommendation.run`); unknown
-  events fall through to the raw `event_name` so a future backend
-  event does not become a silent blank.
-- `src/components/IncidentDetail.tsx` — mounts `<AuditTimeline />`
-  immediately below the event history.
-- `src/components/DecisionWorkspaceShell.tsx` — the audit panel
-  was removed (the real surface lives next to it now). The shell
-  keeps the two remaining placeholders: Human decision (M4.7) and
-  Recommendation (M4.8).
+- `src/lib/demoUsers.ts` — new `getCurrentDemoUserEmail()`. Read
+  at request time from `localStorage` (NOT from React state) so a
+  stale component value cannot cause a request to be signed by the
+  wrong demo user. SSR-safe; falls back to the default seeded
+  user when storage is unavailable or stored value is unknown.
+- `src/lib/opsSchemas.ts` — added `HumanDecisionReadSchema`,
+  `HumanDecisionCreateRequestSchema` (`.strict()` to mirror the
+  backend's `extra="forbid"`), and `HumanDecisionCreateResponseSchema`
+  (`{ human_decision, audit_log_id }`).
+- `src/lib/opsApi.ts` — extracted a shared `handleResponse` core
+  and added a `postAndParse` helper. New `postHumanDecision()`
+  write helper attaches `X-Demo-User-Email` via
+  `buildDemoUserHeader(getCurrentDemoUserEmail())`, sends
+  `Content-Type: application/json`, and validates the 201 body.
+- `src/lib/humanDecision.ts` — pure helpers (`DECISION_TYPES`,
+  `SELECTED_ACTION_TYPES`, `decisionRequiresRationale`,
+  `validateForm`). Mirrors the backend service rule that REJECT /
+  OVERRIDE require a non-empty (whitespace-stripped) rationale.
+- `src/components/HumanDecisionPanel.tsx` — controlled form with
+  decision-type radios, optional `selected_action_type` select
+  (the backend does not require it for any decision type, including
+  OVERRIDE), required-vs-optional rationale textarea, and submit /
+  success / error states. Error rendering branches on
+  `OpsApiError.kind` and HTTP status (401 / 404 / 409 / 422 each
+  get a tailored message).
+- `src/components/AuditTimeline.tsx` — accepts a new optional
+  `refreshKey` prop included in its `useEffect` deps so the parent
+  can force a refetch after a successful write.
+- `src/components/IncidentDetail.tsx` — mounts `<HumanDecisionPanel />`
+  above `<AuditTimeline />`. On a successful sign it bumps an
+  `auditRefreshKey`, which makes the new
+  `incident.human_decision.signed` row visible without a page
+  reload. Detail / events are NOT refetched (signing does not
+  mutate them on the backend).
+- `src/components/DecisionWorkspaceShell.tsx` — removed the Human
+  Decision placeholder (the real surface lives next to it now).
+  The shell now carries only the Recommendation placeholder for
+  M4.8.
 
-The timeline is **read-only evidence**: row order is whatever the
-backend returns (`created_at ASC, id ASC`), there is no client-side
-sort, no edit / delete / hide control, and no mock data on any
-path. Per `PRODUCTIZATION_BOUNDARY.md` §2.8, `audit_logs` is
-enforced append-only at the DB layer.
+The form is **honest about scope**:
+  - Signing appends one `human_decisions` row plus one
+    `audit_logs` row, attributed to the demo user. It does NOT
+    execute any action, record an observed outcome, change
+    OracleTruth / GovernanceTruth, or change incident status.
+  - There is no recommendation context yet; the form shows a
+    truthful note that the latest-recommendation read route is not
+    implemented.
 
-### In scope for M4.6
+### In scope for M4.7
 
-- One client fetch of `GET /ops/incidents/{id}/audit` per detail
-  mount; no polling.
-- Loading / error / empty / loaded states with no mock data on any
-  path.
-- Read-only render of every documented field on `AuditLogRead`.
-- Backend ordering preserved verbatim — no client sort.
-- Audit panel removed from `DecisionWorkspaceShell` because the
-  real surface now exists.
+- First frontend POST: `POST /ops/incidents/{id}/human-decision`.
+- `X-Demo-User-Email` header on the write only — read routes still
+  do not attach it.
+- Demo email read at request time from `localStorage` via
+  `getCurrentDemoUserEmail()`.
+- Client-side validation that mirrors the backend service rule for
+  REJECT / OVERRIDE rationale.
+- Submit / success / error states with branched messages for 401 /
+  404 / 409 / 422.
+- Audit-timeline refetch on successful sign.
 
-### Out of scope for M4.6
+### Out of scope for M4.7
 
 The following deliberately do **not** ship in this slice:
 
-- Human decision form / `POST .../human-decision` (M4.7).
-- Recommendation trigger button (M4.8) and the future backend
-  recommendation read route.
-- Auto-refresh / polling.
-- Write-route client helpers.
-- Attaching `X-Demo-User-Email` to read calls — read routes do not
-  require identity.
-- Filtering / searching audit rows — audit is evidence, not a
-  dashboard.
+- Status-transition control (`POST .../status-transition`).
+- Recommendation trigger / recommendation read (M4.8 + future
+  backend slice).
+- Action execution, `action_attempts`, observed outcomes, evidence
+  export (M5+).
+- Polling / auto-refresh of audit timeline beyond the post-write
+  refetch.
+- Filtering / searching audit rows.
 
 No backend routes, no DB migrations, no imports from `backend/`,
 no reads of the L1 research core (`data/cases/`, `evaluation.py`,

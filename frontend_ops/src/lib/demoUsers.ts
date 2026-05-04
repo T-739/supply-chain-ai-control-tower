@@ -75,9 +75,9 @@ export function resolveDemoUserEmail(stored: string | null | undefined): string 
 }
 
 /**
- * Build the demo identity HTTP header. M4.4+ write helpers should
- * call this rather than hand-building the header literal so the
- * header name stays in one place.
+ * Build the demo identity HTTP header. Write helpers should call
+ * this rather than hand-building the header literal so the header
+ * name stays in one place.
  *
  * NOTE: Read routes (M4.2) do not require identity and should not
  * attach this header. Write routes do — `backend_ops/` returns 401
@@ -87,4 +87,31 @@ export function buildDemoUserHeader(
   email: string,
 ): Record<string, string> {
   return { [DEMO_USER_HEADER_NAME]: email };
+}
+
+/**
+ * Read the currently-selected demo user email at request time.
+ *
+ * Write helpers (M4.7+) call this from inside the network helper —
+ * NOT from React state — so the header reflects the value the user
+ * has actually picked, even if the calling component still holds a
+ * stale `email` from before the switcher updated.
+ *
+ * SSR-safe: returns the default when `window` is undefined or
+ * `localStorage` is inaccessible (private mode, disabled storage).
+ * A stored value that no longer matches a seeded user is treated
+ * as stale and replaced with the default — same fallback rule the
+ * switcher uses on hydration.
+ */
+export function getCurrentDemoUserEmail(): string {
+  if (typeof window === 'undefined') {
+    return DEFAULT_DEMO_USER_EMAIL;
+  }
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(DEMO_USER_STORAGE_KEY);
+  } catch {
+    return DEFAULT_DEMO_USER_EMAIL;
+  }
+  return resolveDemoUserEmail(stored);
 }

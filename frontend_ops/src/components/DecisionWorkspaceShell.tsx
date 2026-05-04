@@ -1,12 +1,11 @@
 /**
- * DecisionWorkspaceShell — placeholder panels for the write
- * surfaces still to land in M4.
+ * DecisionWorkspaceShell — remaining placeholder panels.
  *
- * Audit-timeline panel was removed in M4.6 once the real read
- * surface (`AuditTimeline`) shipped. The remaining placeholders
- * cover the *write* steps (Human decision, Run Recommendation),
- * which intentionally stay placeholders in M4.6 — no write
- * controls, no fake recommendation data.
+ * Audit-timeline panel was removed in M4.6 (real surface lives in
+ * `AuditTimeline`). Human-decision panel was removed in M4.7 (real
+ * surface lives in `HumanDecisionPanel`). The shell now carries
+ * only the Recommendation placeholder — that surface is gated on
+ * a future backend recommendation read contract and the M4.8 UI.
  */
 
 type Panel = {
@@ -17,17 +16,6 @@ type Panel = {
 };
 
 const PANELS: Panel[] = [
-  {
-    title: 'Human decision',
-    slice: 'M4.7',
-    description:
-      'Operator signs APPROVE / REJECT / OVERRIDE / REQUEST_MORE_INFO against the policy decision. Rationale is required for REJECT and OVERRIDE.',
-    notes: [
-      'Identity comes from the demo user switcher in the header (X-Demo-User-Email) — see ADR-005.',
-      'M4.7 wires the form and the POST /ops/incidents/{id}/human-decision call.',
-      'No write controls are rendered in M4.6.',
-    ],
-  },
   {
     title: 'Recommendation',
     slice: 'M4.8',
@@ -50,10 +38,10 @@ export function DecisionWorkspaceShell() {
       <header className="decision-shell__header">
         <h2>Decision workspace</h2>
         <p className="decision-shell__lede">
-          The two remaining write surfaces for this incident — signing a
-          human decision and running a fresh recommendation — are still
-          placeholders. Each panel below states which slice ships the real
-          control. No fake data, no write controls today.
+          One write surface for this incident is still a placeholder:
+          running a fresh recommendation. The panel below states which
+          slice ships the real control. No fake data, no write controls
+          today.
         </p>
       </header>
       <ul className="decision-shell__panels">

@@ -19,6 +19,7 @@ import { useEffect, useState } from 'react';
 
 import { AuditTimeline } from '@/components/AuditTimeline';
 import { DecisionWorkspaceShell } from '@/components/DecisionWorkspaceShell';
+import { HumanDecisionPanel } from '@/components/HumanDecisionPanel';
 import { formatTimestamp, isSlaOverdue } from '@/lib/incidentQueue';
 import { formatEventPayload } from '@/lib/incidentDetail';
 import { OpsApiError, fetchIncidentDetail } from '@/lib/opsApi';
@@ -90,12 +91,23 @@ function BackLink() {
 
 function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
   const { incident, events } = data;
+  // Bumped after a successful write to force `AuditTimeline` to
+  // refetch so the newly-appended `incident.human_decision.signed`
+  // row is immediately visible. Detail / events are not refetched
+  // here because signing does not mutate the incident or its
+  // events on the backend.
+  const [auditRefreshKey, setAuditRefreshKey] = useState(0);
+
   return (
     <>
       <IncidentHeader incident={incident} />
       <IncidentMeta incident={incident} />
       <EventHistory events={events} />
-      <AuditTimeline incidentId={incident.id} />
+      <HumanDecisionPanel
+        incidentId={incident.id}
+        onDecisionSigned={() => setAuditRefreshKey((k) => k + 1)}
+      />
+      <AuditTimeline incidentId={incident.id} refreshKey={auditRefreshKey} />
       <DecisionWorkspaceShell />
     </>
   );

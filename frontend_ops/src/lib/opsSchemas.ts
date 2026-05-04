@@ -146,6 +146,24 @@ export const EventReadSchema = z.object({
 });
 export type EventRead = z.infer<typeof EventReadSchema>;
 
+/**
+ * Mirrors `HumanDecisionRead` in
+ * `backend_ops/app/schemas/operations.py`. Returned by
+ * `POST /ops/incidents/{id}/human-decision`. `signed_at` is an
+ * ISO-8601 string (Pydantic v2 default for `datetime`).
+ */
+export const HumanDecisionReadSchema = z.object({
+  id: z.string(),
+  incident_id: z.string(),
+  user_id: z.string(),
+  role: z.string(),
+  decision_type: HumanDecisionTypeSchema,
+  selected_action_type: SelectedActionTypeSchema.nullable().optional(),
+  rationale: z.string().nullable().optional(),
+  signed_at: z.string(),
+});
+export type HumanDecisionRead = z.infer<typeof HumanDecisionReadSchema>;
+
 /** Mirrors `AuditLogRead`. */
 export const AuditLogReadSchema = z.object({
   id: z.string(),
@@ -186,6 +204,53 @@ export const AuditTimelineResponseSchema = z.object({
 });
 export type AuditTimelineResponse = z.infer<
   typeof AuditTimelineResponseSchema
+>;
+
+/* ------------------------------- *
+ * Write request/response schemas  *
+ * ------------------------------- */
+
+/**
+ * Request body for `POST /ops/incidents/{id}/human-decision`.
+ * Mirrors `HumanDecisionCreateRequest` in
+ * `backend_ops/app/schemas/operations.py`.
+ *
+ * Backend rules (verified against
+ * `backend_ops/app/services/human_decisions.py` and
+ * `backend_ops/tests/test_human_decisions_api.py`):
+ *
+ *   - `id` is optional; backend generates one if omitted.
+ *   - `decision_type` is required; one of the four enum values.
+ *   - `selected_action_type` is optional; when present, must be one
+ *     of the four enum values. Backend does NOT require it for any
+ *     specific decision_type — including OVERRIDE.
+ *   - `rationale` is optional at the schema layer, but the service
+ *     enforces "REJECT and OVERRIDE require non-empty (whitespace-
+ *     stripped) rationale" and returns 409 otherwise.
+ *   - `extra="forbid"` on the backend: any other field returns 422.
+ */
+export const HumanDecisionCreateRequestSchema = z
+  .object({
+    id: z.string().optional(),
+    decision_type: HumanDecisionTypeSchema,
+    selected_action_type: SelectedActionTypeSchema.optional(),
+    rationale: z.string().optional(),
+  })
+  .strict();
+export type HumanDecisionCreateRequest = z.infer<
+  typeof HumanDecisionCreateRequestSchema
+>;
+
+/**
+ * Response body for `POST /ops/incidents/{id}/human-decision`
+ * (HTTP 201). Mirrors `HumanDecisionCreateResponse`.
+ */
+export const HumanDecisionCreateResponseSchema = z.object({
+  human_decision: HumanDecisionReadSchema,
+  audit_log_id: z.string(),
+});
+export type HumanDecisionCreateResponse = z.infer<
+  typeof HumanDecisionCreateResponseSchema
 >;
 
 /* ------------------------------- *

@@ -1,28 +1,34 @@
 /**
- * Operations API client — read routes (M4.2).
+ * Operations API client.
  *
- * Thin fetch helpers for the four read endpoints needed by the
- * Operator Console queue / detail / audit pages. Each helper:
+ * Read helpers (M4.2): `fetchHealth`, `fetchIncidents`,
+ * `fetchIncidentDetail`, `fetchIncidentAudit`.
  *
+ * Write helpers (M4.7+): `postHumanDecision`. Write helpers attach
+ * the `X-Demo-User-Email` header, read at request time from
+ * `localStorage` via `getCurrentDemoUserEmail()` (NOT from React
+ * state) so a stale component value cannot cause a request to be
+ * signed by the wrong demo user.
+ *
+ * Every helper:
  *   1. Builds the URL under `/ops/...` (browser) or against the
  *      configured base URL (server).
- *   2. Issues `fetch` with JSON Accept header.
+ *   2. Issues `fetch` with JSON Accept header (and JSON body /
+ *      Content-Type for writes).
  *   3. On HTTP error, parses the FastAPI `{ detail }` envelope and
  *      throws a typed `OpsApiError`.
  *   4. On success, validates the response body with the matching
  *      Zod schema so backend/frontend drift fails loudly with a
  *      clear stack trace instead of producing `undefined`s deep in
  *      the UI.
- *
- * Write routes are out of scope for M4.2 — see M4.4–M4.8.
- *
- * Demo-user identity: this module deliberately does NOT read the
- * `X-Demo-User-Email` header value. The constant is exported from
- * `opsApiConfig` for M4.3 to wire up.
  */
 
 import { z } from 'zod';
 
+import {
+  buildDemoUserHeader,
+  getCurrentDemoUserEmail,
+} from './demoUsers';
 import {
   OPS_API_BROWSER_PREFIX,
   getOperationsApiBaseUrl,
@@ -31,10 +37,13 @@ import {
   ApiErrorBodySchema,
   AuditTimelineResponseSchema,
   HealthInfoSchema,
+  HumanDecisionCreateResponseSchema,
   IncidentDetailResponseSchema,
   IncidentListResponseSchema,
   type AuditTimelineResponse,
   type HealthInfo,
+  type HumanDecisionCreateRequest,
+  type HumanDecisionCreateResponse,
   type IncidentDetailResponse,
   type IncidentListQuery,
   type IncidentListResponse,
@@ -121,30 +130,11 @@ function buildOpsUrl(
  * Core fetch helper                                             *
  * ------------------------------------------------------------- */
 
-async function fetchAndParse<T>(
+async function handleResponse<T>(
   pathForError: string,
-  url: string,
+  response: Response,
   schema: z.ZodType<T>,
-  init?: RequestInit,
 ): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url, {
-      ...init,
-      headers: {
-        Accept: 'application/json',
-        ...(init?.headers ?? {}),
-      },
-    });
-  } catch (err) {
-    throw new OpsApiError(
-      'network',
-      pathForError,
-      `network failure calling ${pathForError}`,
-      { cause: err },
-    );
-  }
-
   if (!response.ok) {
     let detail: string | undefined;
     try {
@@ -155,7 +145,9 @@ async function fetchAndParse<T>(
       }
     } catch {
       // Body was not JSON or not the expected envelope; leave
-      // `detail` undefined and fall back to the status text.
+      // `detail` undefined and fall back to the status text. (422
+      // validation responses carry a list, not a string — they
+      // intentionally do not match `ApiErrorBodySchema`.)
     }
     throw new OpsApiError(
       'http',
@@ -187,6 +179,61 @@ async function fetchAndParse<T>(
     );
   }
   return parsed.data;
+}
+
+async function fetchAndParse<T>(
+  pathForError: string,
+  url: string,
+  schema: z.ZodType<T>,
+  init?: RequestInit,
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers: {
+        Accept: 'application/json',
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch (err) {
+    throw new OpsApiError(
+      'network',
+      pathForError,
+      `network failure calling ${pathForError}`,
+      { cause: err },
+    );
+  }
+  return handleResponse(pathForError, response, schema);
+}
+
+async function postAndParse<T>(
+  pathForError: string,
+  url: string,
+  schema: z.ZodType<T>,
+  body: unknown,
+  extraHeaders: Record<string, string> = {},
+): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...extraHeaders,
+      },
+      body: JSON.stringify(body),
+    });
+  } catch (err) {
+    throw new OpsApiError(
+      'network',
+      pathForError,
+      `network failure calling ${pathForError}`,
+      { cause: err },
+    );
+  }
+  return handleResponse(pathForError, response, schema);
 }
 
 /* ------------------------------------------------------------- *
@@ -239,5 +286,42 @@ export function fetchIncidentAudit(
     buildOpsUrl(path),
     AuditTimelineResponseSchema,
     init,
+  );
+}
+
+/* ------------------------------------------------------------- *
+ * Public write-route helpers                                    *
+ * ------------------------------------------------------------- */
+
+/**
+ * Sign a human decision against an incident.
+ *
+ * Reads the demo identity from `localStorage` at the moment the
+ * request fires (NOT from React state) via
+ * `getCurrentDemoUserEmail()`, then attaches the
+ * `X-Demo-User-Email` header. Backend rejects missing / unknown /
+ * inactive users with 401 (per ADR-005).
+ *
+ * Backend service-layer rules to be aware of when writing UI:
+ *   - REJECT and OVERRIDE require a non-empty rationale (whitespace
+ *     stripped) — backend returns 409 otherwise.
+ *   - APPROVE allows an empty / omitted rationale.
+ *   - REQUEST_MORE_INFO allows an omitted rationale.
+ *   - Schema-level `extra="forbid"` on the backend — any extra
+ *     field returns 422.
+ *   - Signing does NOT change incident status; it only appends one
+ *     `human_decisions` row plus one `audit_logs` row.
+ */
+export function postHumanDecision(
+  incidentId: string,
+  payload: HumanDecisionCreateRequest,
+): Promise<HumanDecisionCreateResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/human-decision`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    HumanDecisionCreateResponseSchema,
+    payload,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
   );
 }

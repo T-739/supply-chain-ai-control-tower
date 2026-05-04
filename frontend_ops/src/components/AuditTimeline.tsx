@@ -35,7 +35,19 @@ type TimelineState =
   | { kind: 'error'; error: OpsApiError | Error }
   | { kind: 'loaded'; items: AuditLogRead[]; count: number };
 
-export function AuditTimeline({ incidentId }: { incidentId: string }) {
+export function AuditTimeline({
+  incidentId,
+  refreshKey = 0,
+}: {
+  incidentId: string;
+  /**
+   * Bump to force a refetch — used by the parent to refresh the
+   * timeline after a successful write (e.g. a signed human
+   * decision in M4.7). Defaults to 0 when the parent does not
+   * need a refresh hook.
+   */
+  refreshKey?: number;
+}) {
   const [state, setState] = useState<TimelineState>({ kind: 'loading' });
 
   useEffect(() => {
@@ -56,7 +68,7 @@ export function AuditTimeline({ incidentId }: { incidentId: string }) {
     return () => {
       cancelled = true;
     };
-  }, [incidentId]);
+  }, [incidentId, refreshKey]);
 
   return (
     <section className="audit-timeline" aria-label="Audit timeline">
