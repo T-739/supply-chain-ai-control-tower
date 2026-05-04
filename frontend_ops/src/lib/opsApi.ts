@@ -36,18 +36,26 @@ import {
 import {
   ApiErrorBodySchema,
   AuditTimelineResponseSchema,
+  ExecuteActionResponseSchema,
   HealthInfoSchema,
   HumanDecisionCreateResponseSchema,
   IncidentDetailResponseSchema,
   IncidentListResponseSchema,
+  IncidentStatusTransitionResponseSchema,
+  RecordOutcomeResponseSchema,
   RunRecommendationResponseSchema,
   type AuditTimelineResponse,
+  type ExecuteActionResponse,
   type HealthInfo,
   type HumanDecisionCreateRequest,
   type HumanDecisionCreateResponse,
   type IncidentDetailResponse,
   type IncidentListQuery,
   type IncidentListResponse,
+  type IncidentStatusTransitionRequest,
+  type IncidentStatusTransitionResponse,
+  type RecordOutcomeRequest,
+  type RecordOutcomeResponse,
   type RunRecommendationResponse,
 } from './opsSchemas';
 
@@ -363,6 +371,126 @@ export function postRunRecommendation(
     buildOpsUrl(path),
     RunRecommendationResponseSchema,
     undefined,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/**
+ * Execute the selected stockout action attempt for one incident
+ * (M5.4.2).
+ *
+ * No request body — the route takes only the path id and the demo
+ * identity header. Backend wraps the M5.4.1 service:
+ *   - M5.2 precondition contract authorises the call (or 409s with
+ *     a closed reason code);
+ *   - M5.3 simulator computes EXECUTED or FAILED;
+ *   - M5.4.1 writes one `action_attempts` row + one `audit_logs`
+ *     row (`event_name="action.execution.attempted"`).
+ *
+ * A simulator-side FAILED is **not** an HTTP error: the route
+ * returns 201 with `action_attempt.status="FAILED"` plus the
+ * matching audit row. UI code should render the FAILED attempt
+ * as evidence, not as a network failure.
+ *
+ * Backend error mapping the UI should be ready for:
+ *   - 401 missing / unknown / inactive demo user (per ADR-005)
+ *   - 404 incident not found
+ *   - 409 preconditions block (`POLICY_DECISION_REQUIRED`,
+ *     `HUMAN_DECISION_REQUIRED`, `HUMAN_REJECTED_BLOCKED`,
+ *     `HUMAN_MORE_INFO_BLOCKED`, `ACTION_TYPE_REQUIRED`,
+ *     defensive variants) — `OpsApiError.detail` carries the
+ *     closed reason code.
+ *
+ * v0.1 is rules-first: no live LLM call. The response shape
+ * (`ExecuteActionResponseSchema`, `.strict()`) does not surface
+ * `observed_outcome_id`, `llm_call_log_id`, `chain_of_thought`,
+ * `prompt`, or `llm_response`. The schema fails parse if drift
+ * sneaks one in.
+ */
+export function executeAction(
+  incidentId: string,
+): Promise<ExecuteActionResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/execute-action`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    ExecuteActionResponseSchema,
+    undefined,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/**
+ * Record one observed outcome for a terminal action attempt
+ * (M5.5.2).
+ *
+ * Wraps the M5.5.1 service. Backend writes one
+ * `observed_outcomes` row + one `audit_logs` row
+ * (`event_name="outcome.observed.recorded"`). The route does NOT
+ * mutate `incidents.status` and does NOT mutate the referenced
+ * `action_attempts` row.
+ *
+ * `ObservedOutcome` is operational evidence — it is **never** an
+ * `OracleTruth` (RFC §15.3 #3,
+ * `PRODUCTIZATION_BOUNDARY.md` §2.4). The route does not write
+ * to `data/cases/`.
+ *
+ * Backend error mapping the UI should be ready for:
+ *   - 401 missing / unknown / inactive demo user (per ADR-005)
+ *   - 404 incident or action_attempt not found
+ *   - 409 `OUTCOME_INCIDENT_MISMATCH` (attempt belongs to a
+ *     different incident), `OUTCOME_ATTEMPT_NOT_TERMINAL` (status
+ *     not in `{EXECUTED, FAILED}`), `OUTCOME_ALREADY_RECORDED`
+ *     (v0.1 service-layer rule: one outcome per attempt), invalid
+ *     actor combinations.
+ *   - 422 schema-layer rejections (negative `cost_actual` /
+ *     `delay_hours`, blank `outcome_status`, stray fields).
+ */
+export function recordOutcome(
+  incidentId: string,
+  request: RecordOutcomeRequest,
+): Promise<RecordOutcomeResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/record-outcome`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    RecordOutcomeResponseSchema,
+    request,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/**
+ * Transition an incident's status (M2.6 + M5.6 lifecycle guard).
+ *
+ * Wraps `POST /ops/incidents/{id}/status-transition`. The
+ * underlying service applies:
+ *   - the M2.6 strict transition graph
+ *     (`OPEN → WAITING_HUMAN | RESOLVED`,
+ *     `WAITING_HUMAN → ACTION_SUBMITTED | RESOLVED`,
+ *     `ACTION_SUBMITTED → RESOLVED`,
+ *     `RESOLVED → CLOSED`); and
+ *   - the M5.6 lifecycle guard: any transition whose
+ *     `target_status === "RESOLVED"` requires at least one
+ *     `action_attempts` row + one `observed_outcomes` row for the
+ *     incident, otherwise the route returns 409 with
+ *     `CLOSE_INCIDENT_REQUIRES_ACTION_ATTEMPT` or
+ *     `CLOSE_INCIDENT_REQUIRES_OBSERVED_OUTCOME`.
+ *
+ * The successful transition writes one in-place mutation of the
+ * incident's `status` + `updated_at` plus one `audit_logs` row
+ * (`event_name="incident.status.transitioned"`).
+ */
+export function transitionIncidentStatus(
+  incidentId: string,
+  request: IncidentStatusTransitionRequest,
+): Promise<IncidentStatusTransitionResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/status-transition`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    IncidentStatusTransitionResponseSchema,
+    request,
     buildDemoUserHeader(getCurrentDemoUserEmail()),
   );
 }

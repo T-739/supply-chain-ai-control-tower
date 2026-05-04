@@ -337,6 +337,280 @@ export type HumanDecisionCreateResponse = z.infer<
   typeof HumanDecisionCreateResponseSchema
 >;
 
+/* ----------------------------------------------------------------- *
+ * M5 action / outcome schemas                                       *
+ *                                                                   *
+ * Source of truth:                                                  *
+ *   - `backend_ops/app/schemas/action_outcomes.py` (Pydantic v2     *
+ *     read + write models, all `extra="forbid"`).                    *
+ *   - `backend_ops/app/api/incidents.py` (route handlers).           *
+ *   - `docs/product/M5_4_EXECUTE_ACTION_ROUTE_CONTRACT.md`.          *
+ *   - `docs/product/M5_5_OUTCOME_RECORDING_ROUTE_CONTRACT.md`.       *
+ *                                                                   *
+ * Strictness: every M5 response shape on the backend is             *
+ * `extra="forbid"`. We mirror that here with `.strict()` so an      *
+ * accidental `oracle_truth_id` / `case_id` / `evaluation_id` /      *
+ * `llm_call_log_id` / `chain_of_thought` / `prompt` /               *
+ * `llm_response` key fails parsing loudly instead of silently       *
+ * widening the type. `ObservedOutcome ≠ OracleTruth` is enforced     *
+ * at this seam.                                                     *
+ * ----------------------------------------------------------------- */
+
+export const ActionAttemptTypeSchema = z.enum([
+  'EXPEDITE',
+  'TRANSFER',
+  'COMPENSATE',
+  'NO_ACTION',
+]);
+export type ActionAttemptType = z.infer<typeof ActionAttemptTypeSchema>;
+
+export const ActionAttemptStatusSchema = z.enum([
+  'PENDING',
+  'EXECUTED',
+  'FAILED',
+  'CANCELLED',
+]);
+export type ActionAttemptStatus = z.infer<typeof ActionAttemptStatusSchema>;
+
+/**
+ * Mirror of the M5.3 simulator status subset surfaced by
+ * `SimulationRead`. The simulator never emits PENDING / CANCELLED.
+ */
+export const SimulationStatusSchema = z.enum(['EXECUTED', 'FAILED']);
+export type SimulationStatus = z.infer<typeof SimulationStatusSchema>;
+
+/**
+ * Mirror of `ExecutionDecisionSource` from
+ * `backend_ops/app/services/execution_preconditions.py`.
+ */
+export const ExecutionDecisionSourceSchema = z.enum([
+  'NONE',
+  'POLICY_ROUTE',
+  'HUMAN_DECISION',
+]);
+export type ExecutionDecisionSource = z.infer<
+  typeof ExecutionDecisionSourceSchema
+>;
+
+/**
+ * Mirror of `ActionAttemptRead` (M5.1a). `response_payload_json`
+ * and `completed_at` are nullable per the backend schema; we keep
+ * them `.nullable().optional()` so a `null` from JSON or a missing
+ * key both round-trip cleanly.
+ *
+ * `extra="forbid"` on the backend → `.strict()` here.
+ */
+export const ActionAttemptReadSchema = z
+  .object({
+    id: z.string(),
+    incident_id: z.string(),
+    action_type: ActionAttemptTypeSchema,
+    status: ActionAttemptStatusSchema,
+    request_payload_json: JsonObjectSchema,
+    response_payload_json: JsonObjectSchema.nullable().optional(),
+    created_at: z.string(),
+    completed_at: z.string().nullable().optional(),
+  })
+  .strict();
+export type ActionAttemptRead = z.infer<typeof ActionAttemptReadSchema>;
+
+/**
+ * Mirror of `ObservedOutcomeRead` (M5.1a). Numeric non-negativity
+ * is locked at the backend DB CHECK + Pydantic level; we re-enforce
+ * `>= 0` here so the UI never receives a negative `cost_actual` /
+ * `delay_hours` from a stale or buggy response.
+ *
+ * `outcome_status` is a free-form string in v0.1 (the closed
+ * vocabulary is deferred — see
+ * `docs/product/M5_5_OUTCOME_RECORDING_SERVICE_CONTRACT.md`); we
+ * lock the 1..64 length.
+ */
+export const ObservedOutcomeReadSchema = z
+  .object({
+    id: z.string(),
+    incident_id: z.string(),
+    action_attempt_id: z.string(),
+    cost_actual: z.number().nonnegative(),
+    sla_preserved: z.boolean(),
+    delay_hours: z.number().nonnegative(),
+    customer_impact: z.string().nullable().optional(),
+    outcome_status: z.string().min(1).max(64),
+    recorded_at: z.string(),
+  })
+  .strict();
+export type ObservedOutcomeRead = z.infer<typeof ObservedOutcomeReadSchema>;
+
+/**
+ * Mirror of `PreconditionRead` from M5.4.2. The backend uses
+ * `extra="forbid"`; we mirror with `.strict()`.
+ */
+export const PreconditionReadSchema = z
+  .object({
+    allowed: z.boolean(),
+    reason_code: z.string().min(1).max(64),
+    policy_route: PolicyRouteSchema.nullable().optional(),
+    policy_decision_id: z.string().nullable().optional(),
+    human_decision_id: z.string().nullable().optional(),
+    human_decision_type: HumanDecisionTypeSchema.nullable().optional(),
+    decision_source: ExecutionDecisionSourceSchema,
+  })
+  .strict();
+export type PreconditionRead = z.infer<typeof PreconditionReadSchema>;
+
+/**
+ * Mirror of `SimulationRead` from M5.4.2. Carries the simulator's
+ * candidate `outcome_candidate_json`; this is *not* an
+ * `ObservedOutcome` and is *not* persisted by the execute-action
+ * route — it is shown as a preview only.
+ */
+export const SimulationReadSchema = z
+  .object({
+    incident_id: z.string(),
+    incident_type: z.string().min(1).max(64),
+    action_type: z.string().min(1).max(64),
+    status: SimulationStatusSchema,
+    request_payload_json: JsonObjectSchema,
+    response_payload_json: JsonObjectSchema,
+    outcome_candidate_json: JsonObjectSchema.nullable().optional(),
+    reason_code: z.string().min(1).max(64),
+    simulator_version: z.string().min(1).max(64),
+  })
+  .strict();
+export type SimulationRead = z.infer<typeof SimulationReadSchema>;
+
+/**
+ * Closed audit-event-name literal for the execute-action route.
+ * Drift on the backend would fail the parse instead of producing
+ * a "looks fine" response to the UI.
+ */
+export const ActionExecutionAttemptedAuditEventNameSchema = z.literal(
+  'action.execution.attempted',
+);
+
+/**
+ * Response body for `POST /ops/incidents/{id}/execute-action`
+ * (HTTP 201). Mirrors `ExecuteActionResponse`.
+ *
+ * Deliberately omits `observed_outcome_id`, `llm_call_log_id`,
+ * `chain_of_thought`, `reasoning`, `prompt`, `llm_response`. The
+ * `.strict()` modifier rejects them at the schema layer so a
+ * future drift fails parse loudly.
+ */
+export const ExecuteActionResponseSchema = z
+  .object({
+    action_attempt: ActionAttemptReadSchema,
+    audit_event_name: ActionExecutionAttemptedAuditEventNameSchema,
+    audit_log_id: z.string(),
+    precondition: PreconditionReadSchema,
+    simulation: SimulationReadSchema,
+  })
+  .strict();
+export type ExecuteActionResponse = z.infer<
+  typeof ExecuteActionResponseSchema
+>;
+
+/**
+ * Request body for `POST /ops/incidents/{id}/record-outcome`.
+ * Mirrors `RecordOutcomeRequest` (M5.5.2, `extra="forbid"`).
+ *
+ * Backend rules locked here at the schema layer:
+ *
+ *   - `cost_actual >= 0`
+ *   - `delay_hours >= 0`
+ *   - `outcome_status` non-empty after stripping (a `.refine`
+ *     enforces this in addition to the length cap; an all-whitespace
+ *     value fails before the request is fired).
+ *
+ * The schema is `.strict()` so an accidental `oracle_truth_id` /
+ * `case_id` / `evaluation_id` / `chain_of_thought` / `prompt` /
+ * `llm_response` field fails locally before the backend's 422.
+ */
+export const RecordOutcomeRequestSchema = z
+  .object({
+    action_attempt_id: z.string().min(1).max(64),
+    cost_actual: z.number().nonnegative(),
+    sla_preserved: z.boolean(),
+    delay_hours: z.number().nonnegative(),
+    customer_impact: z.string().max(255).nullable().optional(),
+    outcome_status: z
+      .string()
+      .min(1)
+      .max(64)
+      .refine((s) => s.trim().length > 0, {
+        message: 'outcome_status must not be blank',
+      }),
+  })
+  .strict();
+export type RecordOutcomeRequest = z.infer<typeof RecordOutcomeRequestSchema>;
+
+/**
+ * Closed audit-event-name literal for the record-outcome route.
+ */
+export const OutcomeObservedRecordedAuditEventNameSchema = z.literal(
+  'outcome.observed.recorded',
+);
+
+/**
+ * Response body for `POST /ops/incidents/{id}/record-outcome`
+ * (HTTP 201). Mirrors `RecordOutcomeResponse` (`extra="forbid"`).
+ *
+ * Deliberately omits `oracle_truth_id`, `case_id`,
+ * `evaluation_id`, `llm_call_log_id`, `chain_of_thought`,
+ * `reasoning`, `prompt`, `llm_response`. `ObservedOutcome` is
+ * **never** an `OracleTruth` and `data/cases/` is never written
+ * by this path (RFC §15.3 #3,
+ * `PRODUCTIZATION_BOUNDARY.md` §2.4).
+ */
+export const RecordOutcomeResponseSchema = z
+  .object({
+    observed_outcome: ObservedOutcomeReadSchema,
+    audit_event_name: OutcomeObservedRecordedAuditEventNameSchema,
+    audit_log_id: z.string(),
+  })
+  .strict();
+export type RecordOutcomeResponse = z.infer<typeof RecordOutcomeResponseSchema>;
+
+/* ------------------------------------------------------------- *
+ * Status transition request / response (M2.6 + M5.6 guard)      *
+ *                                                               *
+ * Mirrors `IncidentStatusTransitionRequest` /                   *
+ * `IncidentStatusTransitionResponse` in                          *
+ * `backend_ops/app/schemas/operations.py`. Used by the M5.6     *
+ * close path: an operator transitions an incident to            *
+ * `RESOLVED` after recording an outcome, and the M5.6 lifecycle *
+ * guard verifies an action_attempt + observed_outcome already   *
+ * exist for the incident before allowing the write.             *
+ * ------------------------------------------------------------- */
+
+/**
+ * Request body for `POST /ops/incidents/{id}/status-transition`.
+ * `reason` is optional on the backend and lands in the audit
+ * row's `after_json.reason` when present.
+ */
+export const IncidentStatusTransitionRequestSchema = z
+  .object({
+    target_status: IncidentStatusSchema,
+    reason: z.string().nullable().optional(),
+  })
+  .strict();
+export type IncidentStatusTransitionRequest = z.infer<
+  typeof IncidentStatusTransitionRequestSchema
+>;
+
+/**
+ * Response body for `POST /ops/incidents/{id}/status-transition`.
+ * Carries the post-transition `IncidentRead` plus the id of the
+ * `incident.status.transitioned` audit row that was appended in
+ * the same transaction.
+ */
+export const IncidentStatusTransitionResponseSchema = z.object({
+  incident: IncidentReadSchema,
+  audit_log_id: z.string(),
+});
+export type IncidentStatusTransitionResponse = z.infer<
+  typeof IncidentStatusTransitionResponseSchema
+>;
+
 /* ------------------------------- *
  * Error envelope (FastAPI default) *
  * ------------------------------- */
