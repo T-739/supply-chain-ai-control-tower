@@ -26,7 +26,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ActionAttemptType = Literal["EXPEDITE", "TRANSFER", "COMPENSATE", "NO_ACTION"]
 ActionAttemptStatus = Literal["PENDING", "EXECUTED", "FAILED", "CANCELLED"]
@@ -175,3 +175,87 @@ class ExecuteActionResponse(BaseModel):
     audit_log_id: str
     precondition: PreconditionRead
     simulation: SimulationRead
+
+
+# --- M5.5.2 request + response shapes -------------------------------------
+#
+# Mirror the `RecordOutcomeResult` dataclass from
+# `services.outcome_recording` plus the inputs accepted by
+# `record_observed_outcome_for_action_attempt`. Schema-layer
+# validation catches negative numerics and empty / whitespace
+# `outcome_status` with 422 *before* the request reaches the
+# service; the service still re-checks defensively because non-HTTP
+# callers may supply hand-built inputs.
+#
+# `extra="forbid"` rejects `oracle_truth_id`, `case_id`,
+# `evaluation_id`, `llm_call_log_id`, `chain_of_thought`,
+# `reasoning`, `prompt`, `llm_response`, etc. at the schema layer.
+
+
+class _WriteModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class RecordOutcomeRequest(_WriteModel):
+    """Body for `POST /ops/incidents/{incident_id}/record-outcome`
+    (M5.5.2).
+
+    Per `M5_5_OUTCOME_RECORDING_SERVICE_CONTRACT.md` §5 the
+    closed-input rules are:
+
+    - `cost_actual >= 0` (Field(ge=0))
+    - `delay_hours >= 0` (Field(ge=0))
+    - `outcome_status` non-empty after stripping
+      (Field(min_length=1, max_length=64) catches empty; a
+      Pydantic `field_validator` rejects whitespace-only).
+    - `sla_preserved` is a `bool`. Pydantic v2's strict-bool default
+      already rejects "yes"/"no" strings here.
+
+    No `oracle_truth_id`, `case_id`, `evaluation_id`,
+    `llm_call_log_id`, `chain_of_thought`, `reasoning`, `prompt`,
+    or `llm_response` field is accepted — `extra="forbid"` makes a
+    stray key fail with 422.
+    """
+
+    action_attempt_id: str = Field(min_length=1, max_length=64)
+    cost_actual: float = Field(ge=0)
+    sla_preserved: bool
+    delay_hours: float = Field(ge=0)
+    customer_impact: str | None = Field(
+        default=None, max_length=255
+    )
+    outcome_status: str = Field(min_length=1, max_length=64)
+
+    @field_validator("outcome_status")
+    @classmethod
+    def _outcome_status_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("outcome_status must not be blank")
+        return v
+
+
+class RecordOutcomeResponse(BaseModel):
+    """Response body for `POST /ops/incidents/{incident_id}/record-outcome`
+    (M5.5.2).
+
+    Shape:
+
+    - `observed_outcome` — the `observed_outcomes` row that was
+      inserted (M5.1a `ObservedOutcomeRead`).
+    - `audit_event_name` — closed literal `"outcome.observed.recorded"`.
+    - `audit_log_id`    — id of the matching `audit_logs` row.
+
+    Deliberately omits any `oracle_truth_id`, `case_id`,
+    `evaluation_id`, `llm_call_log_id`, `chain_of_thought`,
+    `reasoning`, `prompt`, or `llm_response` field.
+    `ObservedOutcome` is operational evidence and **never** an
+    `OracleTruth` (RFC §15.3 #3,
+    `PRODUCTIZATION_BOUNDARY.md` §2.4 / §2.7).
+    `extra="forbid"` rejects stray keys at the schema layer.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    observed_outcome: ObservedOutcomeRead
+    audit_event_name: Literal["outcome.observed.recorded"]
+    audit_log_id: str

@@ -46,7 +46,10 @@ from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.action_outcomes import (
     ActionAttemptRead,
     ExecuteActionResponse,
+    ObservedOutcomeRead,
     PreconditionRead,
+    RecordOutcomeRequest,
+    RecordOutcomeResponse,
     SimulationRead,
 )
 from backend_ops.app.schemas.operations import (
@@ -77,9 +80,13 @@ from backend_ops.app.services import action_execution as action_execution_servic
 from backend_ops.app.services import events as events_service
 from backend_ops.app.services import human_decisions as human_decisions_service
 from backend_ops.app.services import incidents as incidents_service
+from backend_ops.app.services import outcome_recording as outcome_recording_service
 from backend_ops.app.services import recommendations as recommendations_service
 from backend_ops.app.services.action_execution import (
     ACTION_EXECUTION_ATTEMPTED_AUDIT_NAME,
+)
+from backend_ops.app.services.outcome_recording import (
+    OUTCOME_OBSERVED_RECORDED_AUDIT_NAME,
 )
 
 router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
@@ -408,6 +415,87 @@ def execute_action(
         simulation=SimulationRead.model_validate(
             result.simulation_result
         ),
+    )
+
+
+@router.post(
+    "/{incident_id}/record-outcome",
+    response_model=RecordOutcomeResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def record_outcome(
+    incident_id: str,
+    request: RecordOutcomeRequest,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+) -> RecordOutcomeResponse:
+    """Record one observed outcome for a terminal action attempt
+    (M5.5.2).
+
+    Wraps the M5.5.1 `record_observed_outcome_for_action_attempt`
+    service. On success the route persists exactly one
+    `observed_outcomes` row plus one `audit_logs` row
+    (`event_name="outcome.observed.recorded"`) in the request
+    transaction. The route does NOT mutate `incident.status`, does
+    NOT mutate the referenced `action_attempts` row, and does NOT
+    write any L1 research-core artifact. `ObservedOutcome` is
+    operational evidence — it is **not** `OracleTruth`
+    (`PRODUCTIZATION_BOUNDARY.md` §2.4, RFC §15.3 #3).
+
+    Demo identity is resolved from the `X-Demo-User-Email` header
+    (ADR-005); missing / unknown / inactive users get 401. The
+    audit row records `actor_type="USER"` and `actor_id=user.id`
+    (the underlying service also accepts `actor_type="SYSTEM"` for
+    non-HTTP callers, but this operator-triggered route always
+    passes `USER`).
+
+    Errors:
+    - Missing incident or action_attempt → 404 (`NotFoundError`
+      handler).
+    - action_attempt belongs to a different incident → 409 with
+      `OUTCOME_INCIDENT_MISMATCH`.
+    - action_attempt status not in `{EXECUTED, FAILED}` → 409
+      with `OUTCOME_ATTEMPT_NOT_TERMINAL`.
+    - Duplicate outcome for the same action_attempt_id → 409 with
+      `OUTCOME_ALREADY_RECORDED` (per the M5.5.1 service-layer
+      "one outcome per attempt" rule).
+    - Invalid request shape (`cost_actual < 0`, `delay_hours < 0`,
+      empty / whitespace `outcome_status`, stray fields, wrong
+      types) → 422 from Pydantic before the request reaches the
+      service.
+    - Invalid actor combinations → 409.
+    - DB-level uniqueness collision on observed outcome id →
+      defensive 409 via local `IntegrityError` translation
+      (practically unreachable: each call mints a fresh UUID).
+    """
+    try:
+        result = (
+            outcome_recording_service
+            .record_observed_outcome_for_action_attempt(
+                session,
+                incident_id=incident_id,
+                action_attempt_id=request.action_attempt_id,
+                cost_actual=request.cost_actual,
+                sla_preserved=request.sla_preserved,
+                delay_hours=request.delay_hours,
+                outcome_status=request.outcome_status,
+                customer_impact=request.customer_impact,
+                actor_type="USER",
+                actor_id=user.id,
+            )
+        )
+    except IntegrityError as exc:  # pragma: no cover - defensive
+        raise ConflictError(
+            "observed outcome could not be persisted because a "
+            "uniqueness constraint was violated"
+        ) from exc
+
+    return RecordOutcomeResponse(
+        observed_outcome=ObservedOutcomeRead.model_validate(
+            result.observed_outcome
+        ),
+        audit_event_name=OUTCOME_OBSERVED_RECORDED_AUDIT_NAME,
+        audit_log_id=result.audit_log.id,
     )
 
 

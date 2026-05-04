@@ -822,21 +822,28 @@ def test_incident_status_remains_unchanged(
     assert incident.status == original_status
 
 
-# --- 17. /record-outcome route fragment is still absent --------------
+# --- 17. record-outcome route exists exactly once and is POST only ---
 
 
-def test_record_outcome_route_fragment_is_absent() -> None:
-    illegal: list[tuple[str, str]] = []
+def test_record_outcome_route_exists_exactly_once_and_is_post_only() -> None:
+    """Sibling check: after M5.5.2 the `/record-outcome` route is
+    registered exactly once and is POST-only. The M5.4.2 route
+    surface tests above already pin the full /ops surface; this
+    parallel check makes the M5.4.2 / M5.5.2 sibling pair explicit
+    in the execute-action test file.
+    """
+    matches: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        if "/record-outcome" in route.path:
-            for method in route.methods or set():
-                illegal.append((route.path, method))
-    assert not illegal, (
-        "M5.4.2 must not register any /record-outcome route; "
-        f"saw: {illegal}"
-    )
+        if route.path != "/ops/incidents/{incident_id}/record-outcome":
+            continue
+        for method in route.methods or set():
+            if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                matches.append((route.path, method))
+    assert matches == [
+        ("/ops/incidents/{incident_id}/record-outcome", "POST")
+    ], f"unexpected record-outcome registrations: {matches}"
 
 
 # --- 18. No PUT/PATCH/DELETE on the new path -------------------------

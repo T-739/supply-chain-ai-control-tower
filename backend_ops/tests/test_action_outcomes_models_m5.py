@@ -353,9 +353,8 @@ def test_action_outcome_models_have_correct_class_names() -> None:
 def test_m5_1a_models_did_not_register_a_new_route() -> None:
     """Importing the M5.1a model + schema modules must not change
     the live FastAPI `/ops` route surface beyond what later slices
-    legitimately add. After M5.4.2 the surface contains the M3.6b
-    set plus `execute-action`. The `/record-outcome` route remains
-    M5.5 territory.
+    legitimately add. After M5.5.2 the surface contains the M3.6b
+    set plus `execute-action` and `record-outcome`.
     """
     from starlette.routing import Route
 
@@ -372,6 +371,8 @@ def test_m5_1a_models_did_not_register_a_new_route() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         # M5.4.2 — operator-triggered execute-action endpoint.
         "/ops/incidents/{incident_id}/execute-action",
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        "/ops/incidents/{incident_id}/record-outcome",
     }
     actual = {
         route.path
@@ -382,13 +383,19 @@ def test_m5_1a_models_did_not_register_a_new_route() -> None:
         f"unexpected /ops route diff: {actual ^ expected}"
     )
 
-    # `/record-outcome` is still forbidden until M5.5.
+    # No evidence-export route exists yet — that's M7 territory.
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        assert "/record-outcome" not in route.path, (
-            f"`/record-outcome` is M5.5 territory; saw {route.path!r}."
-        )
+        for forbidden in (
+            "/evidence-export",
+            "/export-evidence",
+            "/observed-outcomes",
+        ):
+            assert forbidden not in route.path, (
+                f"`{forbidden}` is future-slice territory; "
+                f"saw {route.path!r}."
+            )
 
 
 @pytest.mark.parametrize(

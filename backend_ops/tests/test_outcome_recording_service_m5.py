@@ -712,9 +712,10 @@ def test_module_does_not_call_commit_or_rollback(path: Path) -> None:
 # --- 16-17. Route surface unchanged; /record-outcome still absent ---
 
 
-def test_route_surface_unchanged_after_m5_5_1() -> None:
-    """M5.5.1 is route-free. The live surface stays at the M5.4.2
-    set; `/record-outcome` is still M5.5.2 territory."""
+def test_m5_5_1_service_did_not_register_a_new_route() -> None:
+    """M5.5.1 is route-free. The live surface today is the M5.4.2
+    set plus the M5.5.2 `/record-outcome` route; the M5.5.1 service
+    module must remain importable without changing the surface."""
     expected = {
         "/ops/health",
         "/ops/incidents",
@@ -725,6 +726,8 @@ def test_route_surface_unchanged_after_m5_5_1() -> None:
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
         "/ops/incidents/{incident_id}/execute-action",
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        "/ops/incidents/{incident_id}/record-outcome",
     }
     actual = {
         route.path
@@ -732,22 +735,26 @@ def test_route_surface_unchanged_after_m5_5_1() -> None:
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual == expected, (
-        f"M5.5.1 must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
+        f"unexpected /ops route diff: {actual ^ expected}"
     )
 
 
-def test_record_outcome_route_fragment_is_absent() -> None:
-    illegal: list[tuple[str, str]] = []
+def test_record_outcome_route_exists_exactly_once_and_is_post_only() -> None:
+    """The M5.5.2 route is registered exactly once on
+    `/ops/incidents/{incident_id}/record-outcome` with method POST.
+    PUT/PATCH/DELETE on the same path are forbidden."""
+    matches: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        if "/record-outcome" in route.path:
-            for method in route.methods or set():
-                illegal.append((route.path, method))
-    assert not illegal, (
-        f"M5.5.1 must not register `/record-outcome`; saw: {illegal}"
-    )
+        if route.path != "/ops/incidents/{incident_id}/record-outcome":
+            continue
+        for method in route.methods or set():
+            if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                matches.append((route.path, method))
+    assert matches == [
+        ("/ops/incidents/{incident_id}/record-outcome", "POST")
+    ], f"unexpected record-outcome registrations: {matches}"
 
 
 @pytest.mark.parametrize("forbidden_method", ["PUT", "PATCH", "DELETE"])

@@ -57,17 +57,18 @@ def test_health_reports_configured_when_db_url_set(
 
 
 def test_only_expected_write_routes_registered() -> None:
-    """M5.4.2 write surface (POST only):
+    """M5.5.2 write surface (POST only):
     - POST /ops/incidents
     - POST /ops/incidents/{incident_id}/events
     - POST /ops/incidents/{incident_id}/status-transition
     - POST /ops/incidents/{incident_id}/human-decision
     - POST /ops/incidents/{incident_id}/run-recommendation
     - POST /ops/incidents/{incident_id}/execute-action
+    - POST /ops/incidents/{incident_id}/record-outcome
 
     No PUT/PATCH/DELETE allowed on `backend_ops`. Future write
-    routes (record-outcome, evidence export) belong to later slices
-    and must arrive with their own surface update.
+    routes (evidence export) belong to later slices and must arrive
+    with their own surface update.
     """
     observed: set[tuple[str, str]] = set()
     for route in app.routes:
@@ -83,6 +84,8 @@ def test_only_expected_write_routes_registered() -> None:
         ("/ops/incidents/{incident_id}/human-decision", "POST"),
         ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        ("/ops/incidents/{incident_id}/record-outcome", "POST"),
     }
     assert observed == expected, (
         "backend_ops write surface must be exactly "

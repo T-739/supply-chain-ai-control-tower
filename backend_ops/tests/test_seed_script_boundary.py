@@ -158,19 +158,22 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         # M5.4.2 — operator-triggered execute-action endpoint.
         "/ops/incidents/{incident_id}/execute-action",
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        "/ops/incidents/{incident_id}/record-outcome",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )
 
 
 def test_only_expected_write_methods_on_app() -> None:
-    """M5.4.2 POST surface:
+    """M5.5.2 POST surface:
        - POST /ops/incidents
        - POST /ops/incidents/{incident_id}/events
        - POST /ops/incidents/{incident_id}/status-transition
        - POST /ops/incidents/{incident_id}/human-decision
        - POST /ops/incidents/{incident_id}/run-recommendation
        - POST /ops/incidents/{incident_id}/execute-action
+       - POST /ops/incidents/{incident_id}/record-outcome
 
     PUT / PATCH / DELETE remain forbidden across `backend_ops` until
     a future slice both needs one and updates this test in the same
@@ -194,6 +197,8 @@ def test_only_expected_write_methods_on_app() -> None:
         ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
         # M5.4.2 — operator-triggered execute-action endpoint.
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        ("/ops/incidents/{incident_id}/record-outcome", "POST"),
     }, (
         f"unexpected POST surface: {sorted(observed_writes)}"
     )

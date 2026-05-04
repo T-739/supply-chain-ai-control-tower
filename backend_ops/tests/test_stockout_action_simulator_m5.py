@@ -629,8 +629,9 @@ def test_simulator_module_does_not_import_session_or_repositories() -> None:
 
 def test_m5_3_did_not_introduce_a_new_route() -> None:
     """M5.3 is a pure simulator. The live surface today is the
-    M3.6b set plus the M5.4.2 `execute-action` route; the
-    simulator module must remain importable without changing it."""
+    M3.6b set plus the M5.4.2 `execute-action` and M5.5.2
+    `record-outcome` routes; the simulator module must remain
+    importable without changing the surface."""
     expected = {
         "/ops/health",
         "/ops/incidents",
@@ -642,6 +643,8 @@ def test_m5_3_did_not_introduce_a_new_route() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         # M5.4.2 — operator-triggered execute-action endpoint.
         "/ops/incidents/{incident_id}/execute-action",
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        "/ops/incidents/{incident_id}/record-outcome",
     }
     actual = {
         route.path
@@ -653,10 +656,13 @@ def test_m5_3_did_not_introduce_a_new_route() -> None:
     )
 
 
-# --- 18. /record-outcome route fragment is still absent ------------------
+# --- 18. No evidence-export / future-slice route fragments ---------------
 
 
-@pytest.mark.parametrize("fragment", ["/record-outcome"])
+@pytest.mark.parametrize(
+    "fragment",
+    ["/evidence-export", "/export-evidence", "/observed-outcomes"],
+)
 def test_forbidden_route_fragments_are_absent(fragment: str) -> None:
     illegal: list[tuple[str, str]] = []
     for route in app.routes:

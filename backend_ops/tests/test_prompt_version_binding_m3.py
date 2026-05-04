@@ -435,6 +435,8 @@ def test_no_new_route_after_m3_9b() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         # M5.4.2 — operator-triggered execute-action endpoint.
         "/ops/incidents/{incident_id}/execute-action",
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        "/ops/incidents/{incident_id}/record-outcome",
     }
     actual = {
         route.path for route in app.routes

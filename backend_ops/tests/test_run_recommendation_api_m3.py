@@ -708,6 +708,8 @@ def test_ops_route_surface_after_m3_6b_is_exact() -> None:
         ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
         # M5.4.2 — operator-triggered execute-action endpoint.
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
+        # M5.5.2 — operator-triggered record-outcome endpoint.
+        ("/ops/incidents/{incident_id}/record-outcome", "POST"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

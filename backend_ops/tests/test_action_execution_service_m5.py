@@ -1095,18 +1095,22 @@ def test_execute_action_route_exists_exactly_once_and_is_post_only() -> None:
     ], f"unexpected execute-action registrations: {matches}"
 
 
-def test_record_outcome_route_fragment_is_still_absent() -> None:
-    illegal: list[tuple[str, str]] = []
+def test_record_outcome_route_exists_exactly_once_and_is_post_only() -> None:
+    """The M5.5.2 route is registered exactly once on
+    `/ops/incidents/{incident_id}/record-outcome` with method POST.
+    PUT/PATCH/DELETE on the same path are forbidden."""
+    matches: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        if "/record-outcome" in route.path:
-            for method in route.methods or set():
-                illegal.append((route.path, method))
-    assert not illegal, (
-        "`/record-outcome` is M5.5 territory; "
-        f"saw: {illegal}"
-    )
+        if route.path != "/ops/incidents/{incident_id}/record-outcome":
+            continue
+        for method in route.methods or set():
+            if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                matches.append((route.path, method))
+    assert matches == [
+        ("/ops/incidents/{incident_id}/record-outcome", "POST")
+    ], f"unexpected record-outcome registrations: {matches}"
 
 
 @pytest.mark.parametrize("forbidden_method", ["PUT", "PATCH", "DELETE"])
