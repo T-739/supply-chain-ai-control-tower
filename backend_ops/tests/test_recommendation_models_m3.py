@@ -329,13 +329,46 @@ def test_policy_decisions_reason_code_check_lists_exactly_five_values() -> None:
         assert forbidden not in sql
 
 
-# --- Cross-cutting: no future-milestone tables on metadata -----------------
+# --- Cross-cutting: M3.2 still does not own the M5 tables ------------------
+#
+# After M5.1a the `action_attempts` and `observed_outcomes` tables
+# legitimately exist on `Base.metadata`. The M3.2 invariant is now
+# strictly about column shape on `recommendations` /
+# `policy_decisions` — the M3 tables must not silently grow an
+# `action_*` or `observed_*` column. Cross-table existence is owned
+# by `test_action_outcomes_models_m5.py`.
 
 
-def test_metadata_does_not_contain_action_attempts_or_observed_outcomes() -> None:
-    for forbidden in ("action_attempts", "observed_outcomes"):
-        assert forbidden not in Base.metadata.tables, (
-            f"M3.2 must not register {forbidden!r}; that belongs to M5."
+def test_recommendations_has_no_observed_outcome_columns() -> None:
+    cols = _column_names("recommendations")
+    for forbidden in (
+        "observed_outcome_id",
+        "outcome_status",
+        "cost_actual",
+        "delay_hours",
+        "sla_preserved",
+        "customer_impact",
+    ):
+        assert forbidden not in cols, (
+            f"recommendations must not carry {forbidden!r}; that "
+            "belongs on `observed_outcomes` (M5.1a)."
+        )
+
+
+def test_policy_decisions_has_no_observed_outcome_columns() -> None:
+    cols = _column_names("policy_decisions")
+    for forbidden in (
+        "observed_outcome_id",
+        "action_attempt_id",
+        "outcome_status",
+        "cost_actual",
+        "delay_hours",
+        "sla_preserved",
+        "customer_impact",
+    ):
+        assert forbidden not in cols, (
+            f"policy_decisions must not carry {forbidden!r}; that "
+            "belongs on `observed_outcomes` (M5.1a)."
         )
 
 

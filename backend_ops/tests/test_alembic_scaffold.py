@@ -108,8 +108,9 @@ def test_versions_directory_contains_expected_revisions() -> None:
     # + M3.8 recommendation/policy append-only triggers + M3.9a
     # prompt_versions table + M3.10a llm_call_logs table + pre-M4
     # hardening (human_decisions/prompt_versions/llm_call_logs
-    # triggers + reason_code CHECK). Adding a new revision in a
-    # later milestone must update this list explicitly.
+    # triggers + reason_code CHECK) + M5.1a action_attempts /
+    # observed_outcomes tables. Adding a new revision in a later
+    # milestone must update this list explicitly.
     assert revisions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -120,6 +121,7 @@ def test_versions_directory_contains_expected_revisions() -> None:
         "0007_prompt_versions.py",
         "0008_llm_call_logs.py",
         "0009_pre_m4_guards.py",
+        "0010_action_outcomes.py",
     ], f"unexpected revisions on disk: {revisions}"
 
 

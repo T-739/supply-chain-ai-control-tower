@@ -901,15 +901,18 @@ def test_invariant_11_audit_timeline_does_not_append_audit() -> None:
 # --------------------------------------------------------------------------- #
 
 
-_FUTURE_MILESTONE_TOKENS = {
+_FUTURE_MILESTONE_TOKENS: set[str] = {
     # M3 has begun (M3.1b introduces `recommendation` and
     # `policy_decision` symbols, M3.6b lands the
     # `/run-recommendation` route). The M3 tokens are therefore no
     # longer "future-milestone" leaks; the authoritative pin for the
     # M3.6b route is `EXPECTED_ROUTE_SURFACE` above.
-    # M5
-    "action_attempt",
-    "observed_outcome",
+    #
+    # M5.1a legitimately introduces the `action_attempts` and
+    # `observed_outcomes` *tables* (model + schema + migration only).
+    # The matching write routes (`/execute-action`, `/record-outcome`)
+    # remain forbidden until M5.3 / M5.5 — see
+    # `_FUTURE_ROUTE_PATH_FRAGMENTS` below for the route-level guard.
 }
 
 _FUTURE_ROUTE_PATH_FRAGMENTS = (

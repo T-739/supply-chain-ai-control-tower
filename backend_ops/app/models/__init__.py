@@ -8,6 +8,10 @@ later milestones MUST be re-exported here.
 from __future__ import annotations
 
 from backend_ops.app.db.base import Base
+from backend_ops.app.models.action_outcomes import (
+    ActionAttempt,
+    ObservedOutcome,
+)
 from backend_ops.app.models.identity import Organization, Role, User
 from backend_ops.app.models.operations import (
     AuditLog,
@@ -35,4 +39,6 @@ __all__ = [
     "PolicyDecision",
     "PromptVersion",
     "LLMCallLog",
+    "ActionAttempt",
+    "ObservedOutcome",
 ]

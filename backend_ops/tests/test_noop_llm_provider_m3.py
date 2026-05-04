@@ -469,6 +469,8 @@ def test_alembic_head_unchanged_after_m3_10b() -> None:
         for p in versions_dir.iterdir()
         if p.is_file() and p.suffix == ".py" and not p.name.startswith("_")
     )
+    # M5.1a appended `0010_action_outcomes.py` (schema foundation
+    # only — no new route, no LLM seam impact).
     assert versions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -479,6 +481,7 @@ def test_alembic_head_unchanged_after_m3_10b() -> None:
         "0007_prompt_versions.py",
         "0008_llm_call_logs.py",
         "0009_pre_m4_guards.py",
+        "0010_action_outcomes.py",
     ]
 
 

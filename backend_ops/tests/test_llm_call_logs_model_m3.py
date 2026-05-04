@@ -211,12 +211,10 @@ def test_metadata_contains_llm_call_logs() -> None:
     assert "llm_call_logs" in Base.metadata.tables
 
 
-def test_metadata_does_not_contain_action_or_outcome_or_export() -> None:
-    for forbidden in (
-        "action_attempts",
-        "observed_outcomes",
-        "evidence_exports",
-    ):
+def test_metadata_does_not_contain_evidence_exports() -> None:
+    # M5.1a authorized `action_attempts` / `observed_outcomes`; the
+    # evidence-export table remains M7 territory.
+    for forbidden in ("evidence_exports",):
         assert forbidden not in Base.metadata.tables, forbidden
 
 

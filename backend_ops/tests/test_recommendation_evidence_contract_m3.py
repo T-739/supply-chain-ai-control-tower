@@ -627,7 +627,8 @@ def test_no_put_patch_delete_under_ops_after_m3_7() -> None:
 def test_no_unexpected_db_table_after_m3_7() -> None:
     """`Base.metadata` set must be the M3.2 set plus any
     intentionally-added tables from later slices (M3.9a:
-    `prompt_versions`). No M5 / M3.10 leakage.
+    `prompt_versions`; M3.10a: `llm_call_logs`; M5.1a:
+    `action_attempts`, `observed_outcomes`). No further leakage.
     """
     from backend_ops.app import models  # noqa: F401  registers metadata
     from backend_ops.app.db.base import Base
@@ -646,6 +647,10 @@ def test_no_unexpected_db_table_after_m3_7() -> None:
         "prompt_versions",
         # M3.10a — placeholder only; no service binding yet.
         "llm_call_logs",
+        # M5.1a — action / outcome schema foundation. Schema-only,
+        # no execute-action / record-outcome route is introduced.
+        "action_attempts",
+        "observed_outcomes",
     }
     assert set(Base.metadata.tables) == expected
 

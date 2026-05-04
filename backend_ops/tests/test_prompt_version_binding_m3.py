@@ -407,6 +407,8 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
         ).iterdir()
         if p.is_file() and p.suffix == ".py" and not p.name.startswith("_")
     )
+    # M5.1a appended `0010_action_outcomes.py` (schema foundation
+    # only — no new route).
     assert versions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -417,6 +419,7 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
         "0007_prompt_versions.py",
         "0008_llm_call_logs.py",
         "0009_pre_m4_guards.py",
+        "0010_action_outcomes.py",
     ]
 
 
@@ -438,18 +441,15 @@ def test_no_new_route_after_m3_9b() -> None:
     assert actual == expected
 
 
-def test_no_action_or_outcome_or_export_table_after_m3_9b() -> None:
-    """M3.10a registered `llm_call_logs` as a placeholder, so it is
-    no longer a forbidden future table. Action / outcome / evidence
-    export tables are still M5 / M7 territory."""
+def test_no_export_table_after_m5_1a() -> None:
+    """M3.10a registered `llm_call_logs` as a placeholder, and M5.1a
+    legitimately registered `action_attempts` and `observed_outcomes`
+    as schema foundation. The evidence-export table remains M7
+    territory."""
     from backend_ops.app import models  # noqa: F401  registers metadata
     from backend_ops.app.db.base import Base
 
-    for forbidden in (
-        "action_attempts",
-        "observed_outcomes",
-        "evidence_exports",
-    ):
+    for forbidden in ("evidence_exports",):
         assert forbidden not in Base.metadata.tables, forbidden
 
 

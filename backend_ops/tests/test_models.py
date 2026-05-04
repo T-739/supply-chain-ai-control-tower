@@ -32,13 +32,15 @@ ALLOWED_TABLES = {
     "prompt_versions",
     # LLM call log placeholder (M3.10a)
     "llm_call_logs",
-}
-
-# After M3.10a `llm_call_logs` is legitimately registered. The
-# remaining entries below are still future-only.
-FORBIDDEN_FUTURE_TABLES = {
+    # Action / outcome schema foundation (M5.1a)
     "action_attempts",
     "observed_outcomes",
+}
+
+# After M5.1a `action_attempts` and `observed_outcomes` are
+# legitimately registered. The remaining entries below are still
+# future-only.
+FORBIDDEN_FUTURE_TABLES = {
     "evidence_exports",
     "supply_networks",
     "suppliers",
