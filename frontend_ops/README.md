@@ -29,66 +29,72 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.3 (demo user switcher)
+## Current scope — M4.4 (Incident Queue)
 
-M4.1 shipped the app skeleton. M4.2 added the API client foundation
-(Zod read schemas, typed fetch helpers, `/ops/:path*` rewrite). M4.3
-adds the demo identity layer the future write helpers will use:
+M4.1 shipped the skeleton, M4.2 added the typed read API client,
+M4.3 added the demo user switcher. M4.4 makes the queue the product
+entry point:
 
-- `src/lib/demoUsers.ts` — the three seeded demo users (mirrors
-  `backend_ops/app/seed/demo_seed.py`), default email,
-  `localStorage` key, and `buildDemoUserHeader(email)` helper.
-- `src/components/DemoUserSwitcher.tsx` — client component that
-  renders the current identity in the shell header, lets the user
-  pick another seeded identity, and persists the selection to
-  `localStorage` under `frontend_ops.demoUserEmail`. Stale or
-  unknown stored values fall back to the default
-  (`ops_manager@example.com`).
-- `src/app/layout.tsx` — header now mounts `DemoUserSwitcher` in
-  place of the M4.1 placeholder slot.
+- `src/lib/incidentQueue.ts` — pure helpers (`filterIncidents`,
+  `summarizeIncidents`, `distinctValues`, `formatTimestamp`,
+  `isSlaOverdue`) so the rendering component stays focused on UI
+  state and the filter / summary logic is easy to unit-test in M4.9.
+- `src/components/IncidentQueue.tsx` — client component that fetches
+  `GET /ops/incidents` once on mount via the existing
+  `fetchIncidents` helper, renders loading / error / empty / loaded
+  states, computes summary metrics (Total / Open / Waiting human /
+  High severity / Overdue SLA), and exposes client-side status /
+  severity / type / search filters built from the values present in
+  the loaded snapshot.
+- `src/app/page.tsx` — replaces the M4.1 intro lede with
+  `<IncidentQueue />`. The "workspace sections" cards from earlier
+  slices stay below as a status map of the M4 work.
 
-The switcher is a **demo affordance**, not production
-authentication: there is no password, no session cookie, no OAuth.
-`backend_ops` resolves the `X-Demo-User-Email` header to a seeded
-user via the `resolve_demo_user` dependency (ADR-005); missing or
-unknown values are rejected with 401.
+The queue does **no fake data**, **no writes**, and **no detail
+routing** — the per-row "Open" affordance is a disabled button
+labelled `Open · M4.5`.
 
-### In scope for M4.3
+The previous M4.3 documentation (seeded users, header name,
+storage key) still applies and is unchanged below.
 
-- Seeded user list aligned with ADR-005 and
-  `backend_ops/app/seed/demo_seed.py`.
-- `localStorage` persistence with safe fallback on stale / unknown
-  values.
-- Header-mounted switcher visible on the landing page.
-- `buildDemoUserHeader(email)` helper for M4.4+ write requests.
-- `DEMO_USER_HEADER_NAME` constant continues to live in
-  `opsApiConfig.ts` and is re-used (not re-declared) by
-  `demoUsers.ts`.
+### In scope for M4.4
 
-### Out of scope for M4.3
+- One client read of `GET /ops/incidents` per mount; no polling.
+- Loading / error / empty / loaded states with no mock data on any
+  path.
+- Summary metrics computed honestly from the loaded set
+  (`overdueSla` only counts incidents whose `sla_deadline_at` is
+  present and parseable and earlier than `now`).
+- Local-only filters (status / severity / incident_type / search
+  over title+id). The first three populate from values present in
+  the response, so they cannot drift from the backend's free-string
+  vocabulary for `severity` / `incident_type`.
+- Status and severity badges. Severity badge tone keys off
+  `LOW` / `MEDIUM` / `HIGH` (case-insensitive); other strings render
+  as a neutral badge so a future seed change does not break.
+
+### Out of scope for M4.4
 
 The following deliberately do **not** ship in this slice:
 
-- Attaching `X-Demo-User-Email` to read-route fetches — read routes
-  do not require identity.
-- Write-route client helpers and write UI flows (M4.4–M4.8).
-- Incident Queue page (M4.4)
-- Incident Detail page (M4.5)
-- Decision Workspace form (M4.6)
-- Audit Timeline UI (M4.7)
-- Recommendation trigger button (M4.8)
-- Frontend smoke tests (M4.9)
-- `docker-compose.yml` `operator_console` service (M4.10)
-- Write-route client functions (POST `/ops/incidents`,
-  `/events`, `/status-transition`, `/human-decision`,
-  `/run-recommendation`) — added alongside the slice that needs them.
-- A recommendation read endpoint — backend does not expose one yet
-  and M4.2 does not request one.
+- A live Incident Detail route (M4.5) — the per-row "Open" button
+  is disabled and labelled `M4.5`.
+- Recommendation display or trigger (M4.5 / M4.8).
+- Human decision form (M4.6).
+- Audit Timeline rendering (M4.7).
+- Server-side pagination, sorting, or backend filter pushdown.
+- Auto-refresh / polling.
+- Attaching `X-Demo-User-Email` to read calls — read routes do not
+  require identity.
+- Write-route client helpers (none added in this slice).
+- Incident Detail (M4.5), Decision Workspace (M4.6), Audit Timeline
+  UI (M4.7), Recommendation trigger (M4.8), smoke tests (M4.9), and
+  Compose `operator_console` service (M4.10).
 
-No backend routes, no DB migrations, no calls to `backend_ops/` from
-the UI yet, no imports from `backend/`, no reads of the L1 research
-core (`data/cases/`, `evaluation.py`, `src/evaluation.py`,
-`action_code_mapper.py`, `src/action_code_mapper.py`).
+No backend routes, no DB migrations, no imports from `backend/`,
+no reads of the L1 research core (`data/cases/`, `evaluation.py`,
+`src/evaluation.py`, `action_code_mapper.py`,
+`src/action_code_mapper.py`).
 
 ## Local development
 
