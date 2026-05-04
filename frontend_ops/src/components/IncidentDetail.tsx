@@ -18,8 +18,8 @@ import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
 import { AuditTimeline } from '@/components/AuditTimeline';
-import { DecisionWorkspaceShell } from '@/components/DecisionWorkspaceShell';
 import { HumanDecisionPanel } from '@/components/HumanDecisionPanel';
+import { RunRecommendationPanel } from '@/components/RunRecommendationPanel';
 import { formatTimestamp, isSlaOverdue } from '@/lib/incidentQueue';
 import { formatEventPayload } from '@/lib/incidentDetail';
 import { OpsApiError, fetchIncidentDetail } from '@/lib/opsApi';
@@ -91,24 +91,28 @@ function BackLink() {
 
 function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
   const { incident, events } = data;
-  // Bumped after a successful write to force `AuditTimeline` to
-  // refetch so the newly-appended `incident.human_decision.signed`
-  // row is immediately visible. Detail / events are not refetched
-  // here because signing does not mutate the incident or its
-  // events on the backend.
+  // Bumped after any successful write (run-recommendation / sign
+  // human-decision) to force `AuditTimeline` to refetch so the
+  // newly-appended audit row is immediately visible. Detail /
+  // events are not refetched here because neither write mutates
+  // the incident or its events on the backend.
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
+  const bumpAudit = () => setAuditRefreshKey((k) => k + 1);
 
   return (
     <>
       <IncidentHeader incident={incident} />
       <IncidentMeta incident={incident} />
       <EventHistory events={events} />
+      <RunRecommendationPanel
+        incidentId={incident.id}
+        onRecommendationRun={bumpAudit}
+      />
       <HumanDecisionPanel
         incidentId={incident.id}
-        onDecisionSigned={() => setAuditRefreshKey((k) => k + 1)}
+        onDecisionSigned={bumpAudit}
       />
       <AuditTimeline incidentId={incident.id} refreshKey={auditRefreshKey} />
-      <DecisionWorkspaceShell />
     </>
   );
 }

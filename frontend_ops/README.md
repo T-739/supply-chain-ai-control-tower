@@ -29,88 +29,88 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.7 (Human Decision action UI)
+## Current scope — M4.8 (Run Recommendation button integration)
 
-M4.1–M4.6 built the skeleton, the typed read API client, the demo
-user switcher, the Incident Queue, the Incident Detail page +
-Decision Workspace shell, and the read-only Audit Timeline. M4.7
-adds the **first frontend write surface** — the Human Decision
-action UI — and the supporting demo-identity / write-helper
-plumbing.
+M4.1–M4.7 built the skeleton, the typed API client (read +
+human-decision write), the demo user switcher, the Incident Queue,
+the Incident Detail page, the read-only Audit Timeline, and the
+Human Decision action UI. M4.8 wires the second write surface —
+the rules-first Run Recommendation trigger — and removes the now-
+empty Decision Workspace shell.
 
-- `src/lib/demoUsers.ts` — new `getCurrentDemoUserEmail()`. Read
-  at request time from `localStorage` (NOT from React state) so a
-  stale component value cannot cause a request to be signed by the
-  wrong demo user. SSR-safe; falls back to the default seeded
-  user when storage is unavailable or stored value is unknown.
-- `src/lib/opsSchemas.ts` — added `HumanDecisionReadSchema`,
-  `HumanDecisionCreateRequestSchema` (`.strict()` to mirror the
-  backend's `extra="forbid"`), and `HumanDecisionCreateResponseSchema`
-  (`{ human_decision, audit_log_id }`).
-- `src/lib/opsApi.ts` — extracted a shared `handleResponse` core
-  and added a `postAndParse` helper. New `postHumanDecision()`
-  write helper attaches `X-Demo-User-Email` via
-  `buildDemoUserHeader(getCurrentDemoUserEmail())`, sends
-  `Content-Type: application/json`, and validates the 201 body.
-- `src/lib/humanDecision.ts` — pure helpers (`DECISION_TYPES`,
-  `SELECTED_ACTION_TYPES`, `decisionRequiresRationale`,
-  `validateForm`). Mirrors the backend service rule that REJECT /
-  OVERRIDE require a non-empty (whitespace-stripped) rationale.
-- `src/components/HumanDecisionPanel.tsx` — controlled form with
-  decision-type radios, optional `selected_action_type` select
-  (the backend does not require it for any decision type, including
-  OVERRIDE), required-vs-optional rationale textarea, and submit /
-  success / error states. Error rendering branches on
-  `OpsApiError.kind` and HTTP status (401 / 404 / 409 / 422 each
-  get a tailored message).
-- `src/components/AuditTimeline.tsx` — accepts a new optional
-  `refreshKey` prop included in its `useEffect` deps so the parent
-  can force a refetch after a successful write.
-- `src/components/IncidentDetail.tsx` — mounts `<HumanDecisionPanel />`
-  above `<AuditTimeline />`. On a successful sign it bumps an
-  `auditRefreshKey`, which makes the new
-  `incident.human_decision.signed` row visible without a page
-  reload. Detail / events are NOT refetched (signing does not
-  mutate them on the backend).
-- `src/components/DecisionWorkspaceShell.tsx` — removed the Human
-  Decision placeholder (the real surface lives next to it now).
-  The shell now carries only the Recommendation placeholder for
-  M4.8.
+- `src/lib/opsSchemas.ts` — added closed enums (`PolicyRouteSchema`,
+  `RiskLevelSchema`, `RecommendationRunAuditEventNameSchema`),
+  `GovernanceTruthSchema`, `RecommendationReadSchema`,
+  `PolicyDecisionReadSchema`, and `RunRecommendationResponseSchema`
+  (`{ recommendation, policy_decision, audit_event_name:
+  "recommendation.run" }`). Mirrors the closed-shape Pydantic
+  models in `backend_ops/app/schemas/recommendations.py`.
+- `src/lib/opsApi.ts` — `postAndParse` now accepts no body
+  (omits `Content-Type` when the body is `undefined`). New
+  `postRunRecommendation(incidentId)` write helper sends no body,
+  attaches `X-Demo-User-Email` via
+  `buildDemoUserHeader(getCurrentDemoUserEmail())`, and validates
+  the 201 body.
+- `src/lib/recommendationRun.ts` — pure helper
+  `policyRouteDescription(route)` that renders the operator-facing
+  meaning of `AUTO_EXECUTE` / `HUMAN_REQUIRED` honestly (route is
+  the routing decision, NOT permission to execute — execution is
+  M5).
+- `src/components/RunRecommendationPanel.tsx` — idle / submitting /
+  success / error states. The success view renders the returned
+  recommendation (id, governance risk, recommended action,
+  candidate type, governance / model / policy versions, prompt
+  version id, evidence refs, created_at) and policy decision (id,
+  route, effective risk, reason code, policy version, linked
+  recommendation id, created_at). Error rendering branches on
+  `OpsApiError.kind` and HTTP status (401 / 404 / 409 / 422).
+- `src/components/IncidentDetail.tsx` — mounts
+  `<RunRecommendationPanel />` above `<HumanDecisionPanel />`. Both
+  panels share the same `auditRefreshKey` so either successful
+  write refreshes the audit timeline.
+- `src/components/DecisionWorkspaceShell.tsx` — **deleted**. All
+  three workspace placeholders have now been replaced by real
+  surfaces (Audit Timeline in M4.6, Human Decision in M4.7, Run
+  Recommendation in M4.8).
 
-The form is **honest about scope**:
-  - Signing appends one `human_decisions` row plus one
-    `audit_logs` row, attributed to the demo user. It does NOT
-    execute any action, record an observed outcome, change
-    OracleTruth / GovernanceTruth, or change incident status.
-  - There is no recommendation context yet; the form shows a
-    truthful note that the latest-recommendation read route is not
-    implemented.
+The panel is **honest about scope**:
+  - v0.1 is rules-first. **No live LLM call** is made and the
+    response carries no `llm_call_log_id`. The DB column exists but
+    `RecommendationRead` (`extra="forbid"`) does not surface it.
+  - Running does **not** execute any action. Action execution is
+    M5.
+  - Running does **not** record an observed outcome. Observed
+    outcomes are M5; per `PRODUCTIZATION_BOUNDARY.md` §2.7, an
+    `ObservedOutcome` must never become `OracleTruth` automatically.
+  - Running does **not** mutate prior `GovernanceTruth` — each run
+    creates a new row.
+  - Backend has no "latest recommendation" read route; the panel
+    only shows the most recent run made within the current page
+    session. Refreshing the page clears the panel — the audit
+    timeline below is the persistent record.
 
-### In scope for M4.7
+### In scope for M4.8
 
-- First frontend POST: `POST /ops/incidents/{id}/human-decision`.
+- Second frontend POST: `POST /ops/incidents/{id}/run-recommendation`.
 - `X-Demo-User-Email` header on the write only — read routes still
   do not attach it.
-- Demo email read at request time from `localStorage` via
-  `getCurrentDemoUserEmail()`.
-- Client-side validation that mirrors the backend service rule for
-  REJECT / OVERRIDE rationale.
-- Submit / success / error states with branched messages for 401 /
-  404 / 409 / 422.
-- Audit-timeline refetch on successful sign.
+- Display of the returned recommendation + policy decision pair.
+- Audit-timeline refetch on successful run.
+- Removal of the (now-empty) Decision Workspace shell.
 
-### Out of scope for M4.7
+### Out of scope for M4.8
 
 The following deliberately do **not** ship in this slice:
 
+- A backend recommendation read route.
+- Real LLM provider configuration; prompt editing UI.
 - Status-transition control (`POST .../status-transition`).
-- Recommendation trigger / recommendation read (M4.8 + future
-  backend slice).
 - Action execution, `action_attempts`, observed outcomes, evidence
   export (M5+).
 - Polling / auto-refresh of audit timeline beyond the post-write
   refetch.
-- Filtering / searching audit rows.
+- Persistence of run results across page refresh — the panel state
+  is per-session.
 
 No backend routes, no DB migrations, no imports from `backend/`,
 no reads of the L1 research core (`data/cases/`, `evaluation.py`,

@@ -207,6 +207,90 @@ export type AuditTimelineResponse = z.infer<
 >;
 
 /* ------------------------------- *
+ * Recommendation / policy schemas *
+ * ------------------------------- */
+
+/**
+ * Mirrors the closed Literals in
+ * `backend_ops/app/schemas/recommendations.py`. The same vocabulary
+ * is also defined as plain string constants in
+ * `backend_ops/app/core/recommendation_constants.py`.
+ */
+export const PolicyRouteSchema = z.enum(['AUTO_EXECUTE', 'HUMAN_REQUIRED']);
+export type PolicyRoute = z.infer<typeof PolicyRouteSchema>;
+
+export const RiskLevelSchema = z.enum(['LOW', 'MEDIUM', 'HIGH']);
+export type RiskLevel = z.infer<typeof RiskLevelSchema>;
+
+/**
+ * Backend audit event name written by the run-recommendation route.
+ * Pinned to the literal so a future drift fails the response parse.
+ */
+export const RecommendationRunAuditEventNameSchema = z.literal(
+  'recommendation.run',
+);
+
+/** Mirrors `GovernanceTruth`. Closed shape (`extra="forbid"` on the backend). */
+export const GovernanceTruthSchema = z.object({
+  risk_level: RiskLevelSchema,
+  recommended_action: z.string(),
+  recommended_candidate_type: z.string(),
+  governance_version: z.string(),
+  evidence_refs: z.array(z.string()),
+});
+export type GovernanceTruth = z.infer<typeof GovernanceTruthSchema>;
+
+/** Mirrors `RecommendationRead`. */
+export const RecommendationReadSchema = z.object({
+  id: z.string(),
+  incident_id: z.string(),
+  governance_truth: GovernanceTruthSchema,
+  operations_output_json: JsonObjectSchema,
+  cost_output_json: JsonObjectSchema,
+  retrieval_evidence_json: JsonObjectSchema,
+  model_version: z.string(),
+  policy_version: z.string(),
+  created_at: z.string(),
+  prompt_version_id: z.string().nullable().optional(),
+});
+export type RecommendationRead = z.infer<typeof RecommendationReadSchema>;
+
+/** Mirrors `PolicyDecisionRead`. */
+export const PolicyDecisionReadSchema = z.object({
+  id: z.string(),
+  incident_id: z.string(),
+  recommendation_id: z.string(),
+  route: PolicyRouteSchema,
+  risk_level: RiskLevelSchema,
+  reason_code: z.string(),
+  policy_version: z.string(),
+  created_at: z.string(),
+});
+export type PolicyDecisionRead = z.infer<typeof PolicyDecisionReadSchema>;
+
+/**
+ * Response body for `POST /ops/incidents/{id}/run-recommendation`
+ * (HTTP 201). Mirrors `RunRecommendationResponse`.
+ *
+ * Notes:
+ * - The response carries no `llm_call_log_id`. The DB column exists
+ *   on `recommendations` but the backend's `RecommendationRead`
+ *   schema (`extra="forbid"`) deliberately does not surface it; v0.1
+ *   is rules-first with no live LLM call. The panel must not invent
+ *   one.
+ * - The response carries no action / outcome / execution fields —
+ *   action execution is M5.
+ */
+export const RunRecommendationResponseSchema = z.object({
+  recommendation: RecommendationReadSchema,
+  policy_decision: PolicyDecisionReadSchema,
+  audit_event_name: RecommendationRunAuditEventNameSchema,
+});
+export type RunRecommendationResponse = z.infer<
+  typeof RunRecommendationResponseSchema
+>;
+
+/* ------------------------------- *
  * Write request/response schemas  *
  * ------------------------------- */
 

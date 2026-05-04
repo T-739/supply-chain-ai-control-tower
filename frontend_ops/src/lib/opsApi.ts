@@ -40,6 +40,7 @@ import {
   HumanDecisionCreateResponseSchema,
   IncidentDetailResponseSchema,
   IncidentListResponseSchema,
+  RunRecommendationResponseSchema,
   type AuditTimelineResponse,
   type HealthInfo,
   type HumanDecisionCreateRequest,
@@ -47,6 +48,7 @@ import {
   type IncidentDetailResponse,
   type IncidentListQuery,
   type IncidentListResponse,
+  type RunRecommendationResponse,
 } from './opsSchemas';
 
 /* ------------------------------------------------------------- *
@@ -214,17 +216,24 @@ async function postAndParse<T>(
   body: unknown,
   extraHeaders: Record<string, string> = {},
 ): Promise<T> {
+  // `body === undefined` means "no request body" — used by routes
+  // like POST /ops/incidents/{id}/run-recommendation that take only
+  // path params + headers. We omit `Content-Type` in that case so
+  // the request does not advertise a body it isn't sending.
+  const hasBody = body !== undefined;
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
+    ...extraHeaders,
+  };
+  const init: RequestInit = {
+    method: 'POST',
+    headers,
+    ...(hasBody ? { body: JSON.stringify(body) } : {}),
+  };
   let response: Response;
   try {
-    response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        ...extraHeaders,
-      },
-      body: JSON.stringify(body),
-    });
+    response = await fetch(url, init);
   } catch (err) {
     throw new OpsApiError(
       'network',
@@ -322,6 +331,38 @@ export function postHumanDecision(
     buildOpsUrl(path),
     HumanDecisionCreateResponseSchema,
     payload,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/**
+ * Run the rules-first recommendation pipeline for one incident.
+ *
+ * No request body — the route takes only the path id and the demo
+ * identity header. Backend writes one `recommendations` row, one
+ * `policy_decisions` row, and one `audit_logs` row
+ * (`event_name="recommendation.run"`) atomically; on success the
+ * route-pair is returned in the 201 response.
+ *
+ * Backend error mapping the UI should be ready for:
+ *   - 401 missing / unknown / inactive demo user (per ADR-005)
+ *   - 404 incident not found
+ *   - 409 non-stockout incident, invalid severity, or DB-level
+ *     uniqueness collision (translated by the route)
+ *
+ * v0.1 is rules-first: there is NO live LLM call. The response
+ * shape (`RunRecommendationResponse` on the backend, `extra="forbid"`)
+ * does not surface `llm_call_log_id` even though the column exists.
+ */
+export function postRunRecommendation(
+  incidentId: string,
+): Promise<RunRecommendationResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/run-recommendation`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    RunRecommendationResponseSchema,
+    undefined,
     buildDemoUserHeader(getCurrentDemoUserEmail()),
   );
 }
