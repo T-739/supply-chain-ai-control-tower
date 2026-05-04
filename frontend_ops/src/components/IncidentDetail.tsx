@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { ActionExecutionPanel } from '@/components/ActionExecutionPanel';
 import { AuditTimeline } from '@/components/AuditTimeline';
 import { HumanDecisionPanel } from '@/components/HumanDecisionPanel';
+import { RecordOutcomePanel } from '@/components/RecordOutcomePanel';
 import { RunRecommendationPanel } from '@/components/RunRecommendationPanel';
 import { formatTimestamp, isSlaOverdue } from '@/lib/incidentQueue';
 import { formatEventPayload } from '@/lib/incidentDetail';
@@ -93,12 +94,13 @@ function BackLink() {
 function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
   const { incident, events } = data;
   // Bumped after any successful write (run-recommendation / sign
-  // human-decision / execute-action) to force `AuditTimeline` to
-  // refetch so the newly-appended audit row is immediately
-  // visible. Detail / events are not refetched here because none
-  // of these writes mutate the incident or its events on the
-  // backend (M5.4.2 records an `action_attempts` row + audit row;
-  // it does not touch the incident).
+  // human-decision / execute-action / record-outcome) to force
+  // `AuditTimeline` to refetch so the newly-appended audit row is
+  // immediately visible. Detail / events are not refetched here
+  // because none of these writes mutate the incident or its
+  // events on the backend (M5.4.2 records an `action_attempts`
+  // row + audit row, M5.5.2 records an `observed_outcomes` row +
+  // audit row, neither touches the incident).
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
   const bumpAudit = () => setAuditRefreshKey((k) => k + 1);
 
@@ -118,6 +120,10 @@ function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
       <ActionExecutionPanel
         incidentId={incident.id}
         onActionExecuted={bumpAudit}
+      />
+      <RecordOutcomePanel
+        incidentId={incident.id}
+        onOutcomeRecorded={bumpAudit}
       />
       <AuditTimeline incidentId={incident.id} refreshKey={auditRefreshKey} />
     </>

@@ -55,8 +55,8 @@ beforeEach(() => {
   mockedFetchAudit.mockResolvedValue(auditEmpty);
 });
 
-describe('IncidentDetail composition (M5.7.2)', () => {
-  it('renders the ActionExecutionPanel alongside the existing write panels', async () => {
+describe('IncidentDetail composition (M5.7.2 + M5.7.3)', () => {
+  it('renders the M5.7.2 ActionExecutionPanel and M5.7.3 RecordOutcomePanel alongside the existing write panels', async () => {
     render(<IncidentDetail incidentId="inc_42" />);
 
     // Existing panels still mounted.
@@ -68,17 +68,23 @@ describe('IncidentDetail composition (M5.7.2)', () => {
     expect(
       screen.getByRole('button', { name: /sign decision/i }),
     ).toBeInTheDocument();
-    // M5.7.2 — new panel mounted.
+    // M5.7.2 — execute-action panel mounted.
     expect(
       screen.getByRole('button', { name: /execute action/i }),
     ).toBeInTheDocument();
-    // Verify the supervised header copy lands.
     expect(
       screen.getByRole('region', { name: /action execution/i }),
     ).toBeInTheDocument();
+    // M5.7.3 — record-outcome panel mounted.
+    expect(
+      screen.getByRole('button', { name: /record outcome/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('region', { name: /record observed outcome/i }),
+    ).toBeInTheDocument();
   });
 
-  it('does not yet render record-outcome or close/resolve controls', async () => {
+  it('does not yet render close / resolve controls', async () => {
     render(<IncidentDetail incidentId="inc_42" />);
     await waitFor(() =>
       expect(
@@ -86,13 +92,13 @@ describe('IncidentDetail composition (M5.7.2)', () => {
       ).toBeInTheDocument(),
     );
     expect(
-      screen.queryByRole('button', { name: /record outcome/i }),
-    ).toBeNull();
-    expect(
       screen.queryByRole('button', { name: /close incident/i }),
     ).toBeNull();
     expect(
       screen.queryByRole('button', { name: /resolve incident/i }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /transition status/i }),
     ).toBeNull();
   });
 });
