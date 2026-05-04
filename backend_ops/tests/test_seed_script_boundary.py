@@ -160,6 +160,9 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/ops/incidents/{incident_id}/execute-action",
         # M5.5.2 — operator-triggered record-outcome endpoint.
         "/ops/incidents/{incident_id}/record-outcome",
+        # M6.2 — top-level supply-network CRUD foundation.
+        "/ops/networks",
+        "/ops/networks/{network_id}",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )
@@ -199,6 +202,8 @@ def test_only_expected_write_methods_on_app() -> None:
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
         # M5.5.2 — operator-triggered record-outcome endpoint.
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+        # M6.2 — top-level supply-network CRUD foundation.
+        ("/ops/networks", "POST"),
     }, (
         f"unexpected POST surface: {sorted(observed_writes)}"
     )

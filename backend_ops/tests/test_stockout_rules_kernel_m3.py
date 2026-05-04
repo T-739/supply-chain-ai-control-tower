@@ -704,13 +704,16 @@ def test_no_new_route_registered_in_m3_4() -> None:
         "/ops/incidents/{incident_id}/execute-action",
         # M5.5.2 — operator-triggered record-outcome endpoint.
         "/ops/incidents/{incident_id}/record-outcome",
+        # M6.2 — top-level supply-network CRUD foundation.
+        "/ops/networks",
+        "/ops/networks/{network_id}",
     }
     actual_paths = {
         route.path for route in app.routes
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual_paths == expected_paths, (
-        "M3.4 must leave the M2 /ops route surface intact. "
+        "M3.4 must leave the surface intact (now M5 + M6.2 routes). "
         f"Extra: {actual_paths - expected_paths}; "
         f"Missing: {expected_paths - actual_paths}"
     )

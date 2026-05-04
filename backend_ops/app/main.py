@@ -32,6 +32,7 @@ from fastapi import FastAPI
 
 from backend_ops.app.api.health import router as health_router
 from backend_ops.app.api.incidents import router as incidents_router
+from backend_ops.app.api.networks import router as networks_router
 from backend_ops.app.core.config import SERVICE_VERSION
 from backend_ops.app.core.error_handlers import install_error_handlers
 
@@ -41,16 +42,15 @@ def create_app() -> FastAPI:
         title="Supply Chain AI Control Tower — Operations API",
         version=SERVICE_VERSION,
         description=(
-            "Path P / write-enabled Operations API. "
-            "M2.7 surface: GET /ops/health, POST /ops/incidents, "
-            "GET /ops/incidents, GET /ops/incidents/{incident_id}, "
-            "POST /ops/incidents/{incident_id}/events, "
-            "POST /ops/incidents/{incident_id}/status-transition, "
-            "POST /ops/incidents/{incident_id}/human-decision."
+            "Path P / write-enabled Operations API. M6.2 surface: "
+            "M5 supervised stockout loop (11 routes) plus the "
+            "top-level supply-network foundation (POST /ops/networks, "
+            "GET /ops/networks, GET /ops/networks/{network_id})."
         ),
     )
     fastapi_app.include_router(health_router)
     fastapi_app.include_router(incidents_router)
+    fastapi_app.include_router(networks_router)
     install_error_handlers(fastapi_app)
     return fastapi_app
 

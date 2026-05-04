@@ -658,6 +658,9 @@ def test_no_new_route_registered_in_m3_3() -> None:
         "/ops/incidents/{incident_id}/execute-action",
         # M5.5.2 — operator-triggered record-outcome endpoint.
         "/ops/incidents/{incident_id}/record-outcome",
+        # M6.2 — top-level supply-network CRUD foundation.
+        "/ops/networks",
+        "/ops/networks/{network_id}",
     }
     actual_paths = {
         route.path for route in app.routes

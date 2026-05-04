@@ -827,6 +827,10 @@ def test_action_attempt_remains_unchanged(
 
 
 def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
+    """M5.5.2 historical pin — kept and extended to admit the M6.2
+    supply-network routes so the surface invariant remains a single
+    source of truth.
+    """
     paths = {
         route.path
         for route in app.routes
@@ -843,11 +847,15 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         "/ops/incidents/{incident_id}/execute-action",
         "/ops/incidents/{incident_id}/record-outcome",
+        # M6.2 — top-level supply-network CRUD foundation. Adds two
+        # path templates ("/ops/networks", "/ops/networks/{network_id}")
+        # and three (path, method) entries:
+        # - POST /ops/networks
+        # - GET  /ops/networks
+        # - GET  /ops/networks/{network_id}
+        "/ops/networks",
+        "/ops/networks/{network_id}",
     }
-    # Ten path templates; the GET /ops/incidents and
-    # POST /ops/incidents path collide as one path entry, so the
-    # /ops/incidents path is the same string for both methods.
-    # The full route count (path × method) = 11.
     assert paths == expected
     method_paths = {
         (route.path, m)
@@ -856,9 +864,9 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         for m in (route.methods or set())
         if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}
     }
-    assert len(method_paths) == 11, (
-        f"expected exactly 11 (path, method) /ops routes; saw "
-        f"{len(method_paths)}: {sorted(method_paths)}"
+    assert len(method_paths) == 14, (
+        f"expected exactly 14 (path, method) /ops routes after M6.2; "
+        f"saw {len(method_paths)}: {sorted(method_paths)}"
     )
 
 

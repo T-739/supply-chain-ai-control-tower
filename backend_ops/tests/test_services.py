@@ -244,10 +244,14 @@ def test_route_surface_matches_m2_8_expectation() -> None:
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
         # M5.5.2 — operator-triggered record-outcome endpoint.
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+        # M6.2 — top-level supply-network CRUD foundation.
+        ("/ops/networks", "POST"),
+        ("/ops/networks", "GET"),
+        ("/ops/networks/{network_id}", "GET"),
     }
     assert paths_methods == expected, (
-        "Product route surface (M2.8 + M3.6b + M5.4.2 + M5.5.2) must "
-        f"be exactly {sorted(expected)}; saw: {sorted(paths_methods)}"
+        "Product route surface (M2.8 + M3.6b + M5.4.2 + M5.5.2 + M6.2) "
+        f"must be exactly {sorted(expected)}; saw: {sorted(paths_methods)}"
     )
 
     # No PUT / PATCH / DELETE anywhere.

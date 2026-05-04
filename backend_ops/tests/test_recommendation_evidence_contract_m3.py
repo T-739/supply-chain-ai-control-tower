@@ -603,6 +603,10 @@ def test_route_surface_unchanged_after_m3_7() -> None:
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
         # M5.5.2 — operator-triggered record-outcome endpoint.
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+        # M6.2 — top-level supply-network CRUD foundation.
+        ("/ops/networks", "POST"),
+        ("/ops/networks", "GET"),
+        ("/ops/networks/{network_id}", "GET"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:
@@ -656,6 +660,16 @@ def test_no_unexpected_db_table_after_m3_7() -> None:
         # no execute-action / record-outcome route is introduced.
         "action_attempts",
         "observed_outcomes",
+        # M6.1 — configurable-twin schema foundation. Schema-only,
+        # no /ops/networks route is introduced.
+        "supply_networks",
+        "suppliers",
+        "warehouses",
+        "carriers",
+        "customer_zones",
+        "inventory",
+        "cost_policies",
+        "sla_policies",
     }
     assert set(Base.metadata.tables) == expected
 

@@ -772,6 +772,11 @@ def test_service_module_executable_has_no_l1_or_oracle_truth_references() -> Non
 
 
 def test_route_surface_unchanged_after_m5_6() -> None:
+    """M5.6 historical pin — kept and extended to admit the M6.2
+    supply-network foundation routes (M6.2 was scoped to add three
+    new entries deliberately; this assertion is the canonical
+    record that nothing else slipped in alongside them).
+    """
     expected = {
         "/ops/health",
         "/ops/incidents",
@@ -783,6 +788,9 @@ def test_route_surface_unchanged_after_m5_6() -> None:
         "/ops/incidents/{incident_id}/run-recommendation",
         "/ops/incidents/{incident_id}/execute-action",
         "/ops/incidents/{incident_id}/record-outcome",
+        # M6.2 — top-level supply-network CRUD foundation.
+        "/ops/networks",
+        "/ops/networks/{network_id}",
     }
     actual = {
         route.path
@@ -790,8 +798,9 @@ def test_route_surface_unchanged_after_m5_6() -> None:
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual == expected, (
-        f"M5.6 must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
+        f"M5.6 must not register any new /ops route beyond the "
+        f"M6.2 supply-network foundation; unexpected diff: "
+        f"{actual ^ expected}"
     )
 
 

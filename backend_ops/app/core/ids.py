@@ -26,6 +26,8 @@ AUDIT_LOG_ID_PREFIX = "aud"
 HUMAN_DECISION_ID_PREFIX = "hdec"
 RECOMMENDATION_ID_PREFIX = "rec"
 POLICY_DECISION_ID_PREFIX = "pdec"
+# M6.2 — top-level configurable-twin supply network id prefix.
+SUPPLY_NETWORK_ID_PREFIX = "net"
 
 
 def generate_id(prefix: str) -> str:
@@ -56,3 +58,7 @@ def generate_recommendation_id() -> str:
 
 def generate_policy_decision_id() -> str:
     return generate_id(POLICY_DECISION_ID_PREFIX)
+
+
+def generate_supply_network_id() -> str:
+    return generate_id(SUPPLY_NETWORK_ID_PREFIX)

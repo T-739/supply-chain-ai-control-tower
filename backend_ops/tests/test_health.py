@@ -86,6 +86,8 @@ def test_only_expected_write_routes_registered() -> None:
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
         # M5.5.2 — operator-triggered record-outcome endpoint.
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+        # M6.2 — top-level supply-network CRUD foundation.
+        ("/ops/networks", "POST"),
     }
     assert observed == expected, (
         "backend_ops write surface must be exactly "

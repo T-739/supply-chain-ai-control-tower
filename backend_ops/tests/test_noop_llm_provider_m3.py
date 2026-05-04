@@ -430,6 +430,10 @@ def test_route_surface_unchanged_after_m3_10b() -> None:
         ("/ops/incidents/{incident_id}/execute-action", "POST"),
         # M5.5.2 — operator-triggered record-outcome endpoint.
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+        # M6.2 — top-level supply-network CRUD foundation.
+        ("/ops/networks", "POST"),
+        ("/ops/networks", "GET"),
+        ("/ops/networks/{network_id}", "GET"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

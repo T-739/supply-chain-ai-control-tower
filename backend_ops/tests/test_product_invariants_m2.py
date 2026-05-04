@@ -138,6 +138,13 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     # M5.5.1 service; writes one `observed_outcomes` row + one
     # `audit_logs` row per call.
     ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+    # M6.2 — top-level supply-network CRUD foundation. Creates one
+    # `supply_networks` row plus one entity-scoped audit row
+    # (`event_name="network.created"`, `entity_type="SUPPLY_NETWORK"`,
+    # `entity_id=<network_id>`, `incident_id=NULL`).
+    ("/ops/networks", "POST"),
+    ("/ops/networks", "GET"),
+    ("/ops/networks/{network_id}", "GET"),
 }
 
 _FRAMEWORK_PATHS = {
