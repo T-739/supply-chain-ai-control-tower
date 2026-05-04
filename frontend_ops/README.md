@@ -119,6 +119,8 @@ no reads of the L1 research core (`data/cases/`, `evaluation.py`,
 
 ## Local development
 
+### Option A — npm (host)
+
 Install once:
 
 ```bash
@@ -126,15 +128,54 @@ cd frontend_ops
 npm install
 ```
 
-Then either typecheck, build, or run the dev server:
+Then either typecheck, build, run the dev server, or run tests:
 
 ```bash
 npm run typecheck   # primary local validation
 npm run build       # production build
 npm run dev         # starts on http://localhost:3100
+npm run test        # vitest run (M4.9 smoke + unit tests)
 ```
 
 The dev port is **3100** to avoid colliding with the B5 frontend on 3000.
+
+In this mode you supply `OPERATIONS_API_BASE_URL` yourself if your
+local `backend_ops` is not on the default `http://localhost:8002`.
+
+### Option B — Docker Compose (full local stack)
+
+`frontend_ops` is wired into the repo-root `docker-compose.yml` as
+the `operator_console` service. From the repo root:
+
+```bash
+docker compose up --build operator_console
+```
+
+Compose will also start the dependencies it needs (`postgres`,
+`operations_api`). Bring up the entire local product stack with:
+
+```bash
+docker compose up --build
+```
+
+Expected URLs after startup:
+
+| URL                          | Service                                                 |
+|------------------------------|---------------------------------------------------------|
+| `http://localhost:3000`      | B5 Evidence Console (`frontend/`, GET-only)             |
+| `http://localhost:3100`      | **Operator Console (`frontend_ops/`, write-enabled)**   |
+| `http://localhost:8001`      | B5 BFF (`backend/`, GET-only)                           |
+| `http://localhost:8002`      | Operations API (`backend_ops/`)                         |
+
+In this mode the compose service sets
+`OPERATIONS_API_BASE_URL=http://operations_api:8002`. The Next
+server inside the container proxies browser `/ops/*` traffic to
+that compose service name on the default compose network — no CORS
+middleware is required on `operations_api`.
+
+Compose wiring **does not change product boundaries**: `frontend_ops`
+still talks only to `backend_ops`, the B5 stack still talks only to
+`backend`, and `audit_logs` is still append-only at the DB layer.
 
 ## Configuring the Operations API base URL
 
@@ -144,11 +185,13 @@ variable.
 
 | Variable | Default | Used by |
 |---|---|---|
-| `OPERATIONS_API_BASE_URL` | `http://localhost:8002` | `next.config.js` rewrite (proxies `/ops/:path*` to this host) and `getOperationsApiBaseUrl()` in `src/lib/opsApiConfig.ts` (server-side fetches) |
+| `OPERATIONS_API_BASE_URL` | `http://localhost:8002` (npm dev) · `http://operations_api:8002` (compose) | `next.config.js` rewrite (proxies `/ops/:path*` to this host) and `getOperationsApiBaseUrl()` in `src/lib/opsApiConfig.ts` (server-side fetches) |
 
-The default matches the `operations_api` service in
-`docker-compose.yml`, so a developer running both apps locally needs
-no extra setup.
+In **npm dev** the default points at a host-side `backend_ops` on
+`localhost:8002`. In **Compose** the `operator_console` service
+overrides the variable to the compose service name
+`operations_api:8002`, which resolves on the default compose
+network — no host port mapping is involved in that call path.
 
 For client (browser) code, **always use relative paths under `/ops/...`**
 — do not import the base URL into a React component. The Next rewrite

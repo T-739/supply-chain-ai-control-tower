@@ -105,5 +105,33 @@ services:
         condition: service_healthy
     restart: unless-stopped
 
+  # --- M4.10 additive: Operator Console (Path P / write-enabled UI) ----
+  #
+  # Independent of the B5 frontend on 3000. Runs on port 3100 so it
+  # does not collide with the B5 Evidence Console. Per ADR-002 this
+  # is a SEPARATE Next.js app — `frontend/` stays read-only against
+  # `backend/`, `frontend_ops/` is the write-enabled surface against
+  # `backend_ops/`.
+  #
+  # next.config.js rewrites browser /ops/* requests to
+  # ${OPERATIONS_API_BASE_URL}/ops/*; setting it to the compose
+  # service name keeps the browser same-origin and means no CORS
+  # middleware is required on operations_api.
+  operator_console:
+    build:
+      context: .
+      dockerfile: frontend_ops/Dockerfile
+    image: control-tower-operator-console:local
+    container_name: control-tower-operator-console
+    environment:
+      OPERATIONS_API_BASE_URL: http://operations_api:8002
+      NEXT_TELEMETRY_DISABLED: "1"
+      NODE_ENV: production
+    ports:
+      - "3100:3100"
+    depends_on:
+      - operations_api
+    restart: unless-stopped
+
 volumes:
   control_tower_pgdata:
