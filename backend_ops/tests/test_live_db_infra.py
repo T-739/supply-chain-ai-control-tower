@@ -438,6 +438,233 @@ def test_live_m6_5_stockout_candidate_detector_finds_seeded_low_stock(
 
 
 # ---------------------------------------------------------------------------
+# M6.6 — route-free stockout incident generation service.
+# ---------------------------------------------------------------------------
+#
+# Generates one incident + event + incident-scoped audit row from
+# the seeded `SKU_DEMO_LOW` candidate against real Postgres. The
+# new incident is the only row in `incidents` with
+# `network_id IS NOT NULL`; the seeded M1-M5 incidents continue to
+# carry `network_id IS NULL`.
+
+
+def test_live_m6_6_generation_service_writes_incident_event_audit(
+    freshly_seeded_db: str,
+) -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    from backend_ops.app.models.identity import User
+    from backend_ops.app.repositories import users as users_repo
+    from backend_ops.app.services.stockout_candidates import (
+        detect_stockout_candidates,
+    )
+    from backend_ops.app.services.stockout_generation import (
+        GENERATED_FROM_STOCKOUT_CANDIDATE_AUDIT_NAME,
+        generate_stockout_incident_from_candidate,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+
+    # Snapshot pre-existing seeded counts so we can confirm exactly
+    # one of each row landed.
+    pre_incidents = _table_count("incidents")
+    pre_events = _table_count("events")
+    pre_audits = _table_count("audit_logs")
+
+    with session_scope(url) as session:
+        actor: User | None = users_repo.get_by_email(
+            session, "ops_manager@example.com"
+        )
+        assert actor is not None, (
+            "M6.6 live test requires the ADR-005 ops_manager seeded user"
+        )
+        candidates = detect_stockout_candidates(
+            session, "net_demo_stockout"
+        )
+        assert len(candidates) == 1
+        candidate = candidates[0]
+
+        result = generate_stockout_incident_from_candidate(
+            session,
+            network_id="net_demo_stockout",
+            candidate_id=candidate.candidate_id,
+            actor_user=actor,
+        )
+        # The session_scope context manager commits on exit.
+        new_incident_id = result.incident.id
+        new_event_id = result.event.id
+        new_audit_log_id = result.audit_log.id
+
+    # Exactly one row of each was added.
+    assert _table_count("incidents") == pre_incidents + 1
+    assert _table_count("events") == pre_events + 1
+    assert _table_count("audit_logs") == pre_audits + 1
+
+    # Confirm shapes against real Postgres.
+    with session_scope(url) as session:
+        rows = session.execute(
+            text(
+                "SELECT incident_type, status, severity, "
+                "organization_id, network_id "
+                "FROM incidents WHERE id = :id"
+            ),
+            {"id": new_incident_id},
+        ).one()
+    incident_type, status, severity, organization_id, network_id = rows
+    assert incident_type == "stockout"
+    assert status == "OPEN"
+    assert severity == "HIGH"
+    assert organization_id == "org_demo_control_tower"
+    assert network_id == "net_demo_stockout"
+
+    with session_scope(url) as session:
+        ev_row = session.execute(
+            text(
+                "SELECT incident_id, event_type, source_type, payload_json "
+                "FROM events WHERE id = :id"
+            ),
+            {"id": new_event_id},
+        ).one()
+    assert ev_row[0] == new_incident_id
+    assert ev_row[1] == "stockout_candidate.detected"
+    assert ev_row[2] == "MOCK_CONNECTOR"
+    assert ev_row[3]["candidate_id"] == candidate.candidate_id
+    assert ev_row[3]["detector_version"] == "m6.5"
+
+    with session_scope(url) as session:
+        au_row = session.execute(
+            text(
+                "SELECT incident_id, entity_type, entity_id, "
+                "actor_type, actor_id, event_name, after_json "
+                "FROM audit_logs WHERE id = :id"
+            ),
+            {"id": new_audit_log_id},
+        ).one()
+    (
+        au_incident_id,
+        au_entity_type,
+        au_entity_id,
+        au_actor_type,
+        au_actor_id,
+        au_event_name,
+        au_after,
+    ) = au_row
+    assert au_incident_id == new_incident_id
+    assert au_entity_type == "INCIDENT"
+    assert au_entity_id == new_incident_id
+    assert au_actor_type == "USER"
+    assert au_actor_id == "user_ops_manager"
+    assert au_event_name == GENERATED_FROM_STOCKOUT_CANDIDATE_AUDIT_NAME
+    assert au_after["candidate_id"] == candidate.candidate_id
+    assert au_after["network_id"] == "net_demo_stockout"
+    assert au_after["incident_id"] == new_incident_id
+    assert au_after["event_id"] == new_event_id
+
+    # The seeded M1-M5 incidents are still unlinked to the network —
+    # only the new generated incident carries `network_id`.
+    with session_scope(url) as session:
+        non_null_network_ids = session.execute(
+            text(
+                "SELECT id FROM incidents WHERE network_id IS NOT NULL"
+            )
+        ).all()
+    assert [row[0] for row in non_null_network_ids] == [new_incident_id]
+
+    # The M2.10 audit append-only trigger still applies to the new
+    # row: any UPDATE / DELETE attempt is rejected.
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text(
+                    "UPDATE audit_logs SET event_name = 'tampered' "
+                    "WHERE id = :id"
+                ),
+                {"id": new_audit_log_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+    assert raised is not None
+    assert "audit_logs is append-only" in str(raised)
+
+
+def test_live_m6_6_generation_blocks_duplicate_active_candidate(
+    freshly_seeded_db: str,
+) -> None:
+    """A second generation against the same active candidate raises
+    `ConflictError("STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT")`
+    and writes nothing.
+    """
+    from backend_ops.app.core.exceptions import ConflictError
+    from backend_ops.app.repositories import users as users_repo
+    from backend_ops.app.services.stockout_candidates import (
+        detect_stockout_candidates,
+    )
+    from backend_ops.app.services.stockout_generation import (
+        REASON_STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT,
+        generate_stockout_incident_from_candidate,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+
+    with session_scope(url) as session:
+        actor = users_repo.get_by_email(session, "ops_manager@example.com")
+        assert actor is not None
+        candidate = detect_stockout_candidates(
+            session, "net_demo_stockout"
+        )[0]
+        # First call — succeeds.
+        first = generate_stockout_incident_from_candidate(
+            session,
+            network_id="net_demo_stockout",
+            candidate_id=candidate.candidate_id,
+            actor_user=actor,
+        )
+        first_incident_id = first.incident.id
+
+    # Second call — must raise the closed reason code, write nothing.
+    pre_incidents = _table_count("incidents")
+    pre_events = _table_count("events")
+    pre_audits = _table_count("audit_logs")
+
+    raised: ConflictError | None = None
+    try:
+        with session_scope(url) as session:
+            actor = users_repo.get_by_email(
+                session, "ops_manager@example.com"
+            )
+            generate_stockout_incident_from_candidate(
+                session,
+                network_id="net_demo_stockout",
+                candidate_id=candidate.candidate_id,
+                actor_user=actor,
+            )
+    except ConflictError as exc:
+        raised = exc
+    assert raised is not None, (
+        "second generation against the same active candidate must "
+        "raise ConflictError"
+    )
+    assert (
+        str(raised)
+        == REASON_STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT
+    )
+
+    # No row count drift on the duplicate path.
+    assert _table_count("incidents") == pre_incidents
+    assert _table_count("events") == pre_events
+    assert _table_count("audit_logs") == pre_audits
+
+    # The first incident still exists and is still OPEN.
+    with session_scope(url) as session:
+        status = session.execute(
+            text("SELECT status FROM incidents WHERE id = :id"),
+            {"id": first_incident_id},
+        ).scalar_one()
+    assert status == "OPEN"
+
+
+# ---------------------------------------------------------------------------
 # Audit invariant: every incident has at least one event + audit row
 # (already covered by unit tests in test_seed_data.py — repeat against
 # the live DB to catch any seed_database / merge ordering regression).

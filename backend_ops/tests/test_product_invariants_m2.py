@@ -344,6 +344,12 @@ EXPECTED_REPO_SURFACES: dict[str, set[str]] = {
         "add",
         "get_by_id",
         "list_all",
+        # M6.6 — duplicate-guard helper for the route-free stockout
+        # incident generation service. Returns active-status incidents
+        # for a given `network_id` so the service can detect a prior
+        # incident referencing the same candidate without scanning the
+        # entire `incidents` table.
+        "list_for_network_and_statuses",
         "set_status",
     },
     "backend_ops.app.repositories.recommendations": {
@@ -551,6 +557,11 @@ ALLOWED_INCIDENT_AUDIT_EVENT_NAMES: frozenset[str] = frozenset(
         # the only new audit event name introduced in M3; `policy.decided`
         # is intentionally NOT a second audit row.
         "recommendation.run",
+        # M6.6 — route-free stockout incident generation service
+        # writes one audit row per generated incident (closed event
+        # name; mapped to the incident's own timeline via
+        # `entity_type="INCIDENT"`).
+        "incident.generated_from_stockout_candidate",
     }
 )
 

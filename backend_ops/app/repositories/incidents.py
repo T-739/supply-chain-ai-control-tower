@@ -64,6 +64,35 @@ def list_all(
     return session.execute(stmt).scalars().all()
 
 
+def list_for_network_and_statuses(
+    session: Session,
+    *,
+    network_id: str,
+    statuses: Sequence[str],
+) -> Sequence[Incident]:
+    """List incidents whose `network_id == network_id` and whose
+    `status` is one of `statuses`.
+
+    Added in M6.6 so the route-free stockout-incident generation
+    service can ask "does this network already have an active
+    incident for this candidate?" without scanning the entire
+    `incidents` table. The seeded M1-M5 incidents all carry
+    `network_id IS NULL`, so this query is naturally scoped to the
+    incidents M6.6 itself has generated.
+
+    Ordering is deterministic: `created_at DESC, id ASC`.
+    """
+    if not statuses:
+        return []
+    stmt = (
+        select(Incident)
+        .where(Incident.network_id == network_id)
+        .where(Incident.status.in_(tuple(statuses)))
+        .order_by(Incident.created_at.desc(), Incident.id.asc())
+    )
+    return session.execute(stmt).scalars().all()
+
+
 def set_status(
     session: Session,
     incident: Incident,

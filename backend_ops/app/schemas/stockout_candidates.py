@@ -11,15 +11,17 @@ The matching service module
 plain `StockoutCandidate` dataclass instances; these read shapes
 exist so that:
 
-- a future M6.6 incident-generation slice can validate the closed
+- the M6.6 incident-generation service can validate the closed
   shape via `StockoutCandidateRead.model_validate(...)` before
   lifting a candidate into an `incidents` row;
 - a future API slice (read-only) can return
   `ListStockoutCandidatesResponse` directly without re-defining
   the shape.
 
-M6.5 is route-free, so neither shape is exposed over HTTP yet. The
-schema lives now so the contract is auditable today.
+M6.5 was route-free; M6.6 remains route-free. The
+`GeneratedStockoutIncidentRead` shape below is the future-route
+contract — exposed today as a service-tests fixture and ready
+for the slice that wraps M6.6 in an HTTP endpoint.
 """
 
 from __future__ import annotations
@@ -27,6 +29,8 @@ from __future__ import annotations
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+from backend_ops.app.schemas.operations import IncidentRead
 
 # --- Closed Literals ------------------------------------------------------
 #
@@ -80,3 +84,45 @@ class ListStockoutCandidatesResponse(BaseModel):
     network_id: str = Field(min_length=1, max_length=64)
     candidates: list[StockoutCandidateRead]
     count: int = Field(ge=0)
+
+
+# --- M6.6 — generation result shape -----------------------------------------
+#
+# `GeneratedStockoutIncidentRead` is the closed shape a future
+# `POST /ops/networks/{network_id}/stockout-incidents/from-candidate/{candidate_id}`
+# route would return. The service in
+# `backend_ops/app/services/stockout_generation.py` returns the
+# matching ORM rows + ids today; this read shape exists so that:
+#
+# - service tests can validate the round-trip closed shape via
+#   `GeneratedStockoutIncidentRead.model_validate(result)`;
+# - the future route slice can adopt it without re-deriving.
+#
+# `audit_event_name` is locked to the closed Literal
+# `"incident.generated_from_stockout_candidate"` so a future
+# refactor that quietly renames the audit event fails at the
+# schema layer.
+
+GeneratedStockoutIncidentAuditEventName = Literal[
+    "incident.generated_from_stockout_candidate"
+]
+
+
+class GeneratedStockoutIncidentRead(BaseModel):
+    """Closed shape returned by the M6.6 generation service.
+
+    Carries the generated incident plus the deterministic ids of
+    the matching event + audit row. The seeded candidate id is
+    included for traceability — the audit row's `after_json` also
+    carries it.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    incident: IncidentRead
+    event_id: str = Field(min_length=1, max_length=64)
+    candidate_id: str = Field(min_length=1, max_length=255)
+    audit_log_id: str = Field(min_length=1, max_length=64)
+    audit_event_name: GeneratedStockoutIncidentAuditEventName = (
+        "incident.generated_from_stockout_candidate"
+    )
