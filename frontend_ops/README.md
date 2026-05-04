@@ -29,65 +29,66 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.5 (Incident Detail + Decision Workspace shell)
+## Current scope — M4.6 (Audit Timeline rendering)
 
-M4.1 shipped the skeleton, M4.2 added the typed read API client,
-M4.3 added the demo user switcher, M4.4 made the queue the product
-entry point. M4.5 turns each queue row into a real detail page and
-sketches the Decision Workspace shell:
+M4.1–M4.5 built the skeleton, the typed read API client, the demo
+user switcher, the Incident Queue, and the Incident Detail page +
+Decision Workspace shell. M4.6 fills in the first of the shell's
+placeholders with a real read surface — the audit timeline:
 
-- `src/app/incidents/[incidentId]/page.tsx` — dynamic Next.js route
-  marked `dynamic = 'force-dynamic'` so `next build` does not try
-  to pre-render every incident id. The page is a thin wrapper that
-  hands the id to the client component.
-- `src/components/IncidentDetail.tsx` — client component. Fetches
-  `GET /ops/incidents/{incident_id}` via the existing
-  `fetchIncidentDetail` helper, renders one of loading / error /
-  not-found / loaded states, and shows: back link to queue,
-  incident header (title + id + severity/status badges), metadata
-  grid (type / SLA / created / updated / network / org), and the
-  forward-chronological event history with collapsible JSON
-  payloads.
-- `src/components/DecisionWorkspaceShell.tsx` — three placeholder
-  panels — Audit timeline (M4.6), Human decision (M4.7),
-  Recommendation (M4.8) — that describe what each future slice will
-  ship. **No fake data**, **no write controls**, **no recommendation
-  fetch**.
-- `src/lib/incidentDetail.ts` — pure helper (`formatEventPayload`)
-  for read-only payload pretty-printing.
-- `src/components/IncidentQueue.tsx` — the per-row "Open" affordance
-  is now a real `Link` to `/incidents/{id}` (replacing the M4.4
-  disabled button).
+- `src/components/AuditTimeline.tsx` — client component. Fetches
+  `GET /ops/incidents/{id}/audit` via the existing
+  `fetchIncidentAudit` helper, validates the response with the
+  existing Zod schema, and renders one of loading / error / empty /
+  loaded states. Each row shows the human label for the event,
+  the raw `event_name`, the actor (`SYSTEM` / `USER` / `CONNECTOR`
+  + optional `actor_id`), the `created_at` timestamp, the audit
+  row id, and collapsible pretty-printed `before_json` /
+  `after_json`.
+- `src/lib/auditTimeline.ts` — pure helpers (`eventLabel`,
+  `actorDisplay`, `formatAuditJson`). Contains the small label map
+  for known event names (`incident.created`,
+  `incident.event.appended`, `incident.status.transitioned`,
+  `incident.human_decision.signed`, `recommendation.run`); unknown
+  events fall through to the raw `event_name` so a future backend
+  event does not become a silent blank.
+- `src/components/IncidentDetail.tsx` — mounts `<AuditTimeline />`
+  immediately below the event history.
+- `src/components/DecisionWorkspaceShell.tsx` — the audit panel
+  was removed (the real surface lives next to it now). The shell
+  keeps the two remaining placeholders: Human decision (M4.7) and
+  Recommendation (M4.8).
 
-### In scope for M4.5
+The timeline is **read-only evidence**: row order is whatever the
+backend returns (`created_at ASC, id ASC`), there is no client-side
+sort, no edit / delete / hide control, and no mock data on any
+path. Per `PRODUCTIZATION_BOUNDARY.md` §2.8, `audit_logs` is
+enforced append-only at the DB layer.
 
-- Dynamic detail route reachable from the queue.
-- One client fetch of `GET /ops/incidents/{id}` per mount; no
-  polling.
-- Loading / 404-not-found / generic error / loaded states with no
-  mock data on any path.
-- Read-only render of every documented field on `IncidentRead`
-  plus the events list from `IncidentDetailResponse`.
-- Decision Workspace shell with explicit "this lands in M4.x"
-  labels per panel.
+### In scope for M4.6
 
-### Out of scope for M4.5
+- One client fetch of `GET /ops/incidents/{id}/audit` per detail
+  mount; no polling.
+- Loading / error / empty / loaded states with no mock data on any
+  path.
+- Read-only render of every documented field on `AuditLogRead`.
+- Backend ordering preserved verbatim — no client sort.
+- Audit panel removed from `DecisionWorkspaceShell` because the
+  real surface now exists.
+
+### Out of scope for M4.6
 
 The following deliberately do **not** ship in this slice:
 
-- Recommendation read fetch — backend has no `GET` for the latest
-  recommendation/policy run-pair yet. Adding one is a future
-  backend slice (e.g. `GET /ops/incidents/{id}/recommendations/latest`)
-  that requires an explicit contract decision.
-- Audit timeline fetch / render (M4.6) — even though
-  `GET /ops/incidents/{id}/audit` exists, M4.5 does not call it to
-  keep the slice focused.
 - Human decision form / `POST .../human-decision` (M4.7).
-- Recommendation trigger button (M4.8).
+- Recommendation trigger button (M4.8) and the future backend
+  recommendation read route.
 - Auto-refresh / polling.
 - Write-route client helpers.
 - Attaching `X-Demo-User-Email` to read calls — read routes do not
   require identity.
+- Filtering / searching audit rows — audit is evidence, not a
+  dashboard.
 
 No backend routes, no DB migrations, no imports from `backend/`,
 no reads of the L1 research core (`data/cases/`, `evaluation.py`,

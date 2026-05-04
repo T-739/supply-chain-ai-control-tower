@@ -17,6 +17,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
+import { AuditTimeline } from '@/components/AuditTimeline';
 import { DecisionWorkspaceShell } from '@/components/DecisionWorkspaceShell';
 import { formatTimestamp, isSlaOverdue } from '@/lib/incidentQueue';
 import { formatEventPayload } from '@/lib/incidentDetail';
@@ -94,6 +95,7 @@ function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
       <IncidentHeader incident={incident} />
       <IncidentMeta incident={incident} />
       <EventHistory events={events} />
+      <AuditTimeline incidentId={incident.id} />
       <DecisionWorkspaceShell />
     </>
   );

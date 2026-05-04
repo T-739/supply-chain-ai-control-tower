@@ -1,16 +1,12 @@
 /**
- * DecisionWorkspaceShell — M4.5.
+ * DecisionWorkspaceShell — placeholder panels for the write
+ * surfaces still to land in M4.
  *
- * Visual placeholder for the panels that the rest of M4 will fill
- * in. Mounts inside the Incident Detail page below the event
- * history. Shows the operator the *shape* of the decision workspace
- * (what data will appear, where, and which actions will be
- * available) without inventing any of it.
- *
- * Hard rule: NO recommendation data, NO write actions, NO buttons
- * that call write routes. Each panel says explicitly which slice
- * lands the real surface. M4.5 deliberately does not add a backend
- * recommendation read route — see slice prompt.
+ * Audit-timeline panel was removed in M4.6 once the real read
+ * surface (`AuditTimeline`) shipped. The remaining placeholders
+ * cover the *write* steps (Human decision, Run Recommendation),
+ * which intentionally stay placeholders in M4.6 — no write
+ * controls, no fake recommendation data.
  */
 
 type Panel = {
@@ -22,6 +18,17 @@ type Panel = {
 
 const PANELS: Panel[] = [
   {
+    title: 'Human decision',
+    slice: 'M4.7',
+    description:
+      'Operator signs APPROVE / REJECT / OVERRIDE / REQUEST_MORE_INFO against the policy decision. Rationale is required for REJECT and OVERRIDE.',
+    notes: [
+      'Identity comes from the demo user switcher in the header (X-Demo-User-Email) — see ADR-005.',
+      'M4.7 wires the form and the POST /ops/incidents/{id}/human-decision call.',
+      'No write controls are rendered in M4.6.',
+    ],
+  },
+  {
     title: 'Recommendation',
     slice: 'M4.8',
     description:
@@ -30,27 +37,6 @@ const PANELS: Panel[] = [
       'Backend has POST /ops/incidents/{id}/run-recommendation but no GET for the latest run-pair yet — adding a read route is a future backend slice (e.g. GET /ops/incidents/{id}/recommendations/latest).',
       'M4.8 ships the trigger button and result rendering once that contract is decided.',
       'No fake recommendation rows are shown here.',
-    ],
-  },
-  {
-    title: 'Human decision',
-    slice: 'M4.7',
-    description:
-      'Operator signs APPROVE / REJECT / OVERRIDE / REQUEST_MORE_INFO against the policy decision. Rationale is required for REJECT and OVERRIDE.',
-    notes: [
-      'Identity comes from the demo user switcher in the header (X-Demo-User-Email) — see ADR-005.',
-      'M4.7 wires the form and the POST /ops/incidents/{id}/human-decision call.',
-      'No write controls are rendered in M4.5.',
-    ],
-  },
-  {
-    title: 'Audit timeline',
-    slice: 'M4.6',
-    description:
-      'Append-only chronological view of every event, status transition, recommendation run, and signed decision for this incident.',
-    notes: [
-      'Backend already exposes GET /ops/incidents/{id}/audit (read-only, append-only enforced by DB trigger).',
-      'M4.6 renders the timeline; M4.5 deliberately does not call this endpoint to keep the slice scope tight.',
     ],
   },
 ];
@@ -64,10 +50,10 @@ export function DecisionWorkspaceShell() {
       <header className="decision-shell__header">
         <h2>Decision workspace</h2>
         <p className="decision-shell__lede">
-          Below is the shape of the operator decision surface for this
-          incident. Recommendation, signed-decision, and audit panels are
-          intentionally placeholders in M4.5 — no fake data, no write
-          controls. Each panel states which slice ships the real surface.
+          The two remaining write surfaces for this incident — signing a
+          human decision and running a fresh recommendation — are still
+          placeholders. Each panel below states which slice ships the real
+          control. No fake data, no write controls today.
         </p>
       </header>
       <ul className="decision-shell__panels">
