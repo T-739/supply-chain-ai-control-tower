@@ -366,6 +366,78 @@ def test_live_m6_3_cost_policies_cover_all_action_types(
 
 
 # ---------------------------------------------------------------------------
+# M6.5 — stockout candidate detector (route-free) against the live DB.
+# ---------------------------------------------------------------------------
+#
+# The detector is pure read; no audit row, no incident row, no event
+# row is written. This test asserts the detector finds exactly the
+# `SKU_DEMO_LOW` candidate from the M6.3 fixture when run against
+# real Postgres, guarding against any silent type-coercion drift
+# between the SQLAlchemy ORM rows and the dataclass shape that a
+# pure unit test against an in-memory model cannot catch.
+
+
+def test_live_m6_5_stockout_candidate_detector_finds_seeded_low_stock(
+    freshly_seeded_db: str,
+) -> None:
+    from backend_ops.app.services.stockout_candidates import (
+        REASON_INVENTORY_BELOW_REORDER_POINT,
+        SEVERITY_HINT_HIGH,
+        detect_stockout_candidates,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+    with session_scope(url) as session:
+        # Snapshot row counts before and after the detector call so
+        # we can prove the detector does not mutate any operational
+        # table on a real DB, regardless of trigger surface.
+        pre_counts = {
+            table: session.execute(
+                text(f"SELECT COUNT(*) FROM {table}")
+            ).scalar_one()
+            for table in (
+                "incidents",
+                "events",
+                "audit_logs",
+                "inventory",
+                "supply_networks",
+            )
+        }
+        candidates = detect_stockout_candidates(
+            session, "net_demo_stockout"
+        )
+        post_counts = {
+            table: session.execute(
+                text(f"SELECT COUNT(*) FROM {table}")
+            ).scalar_one()
+            for table in pre_counts
+        }
+
+    assert pre_counts == post_counts, (
+        f"M6.5 detector must not mutate operational state on a live "
+        f"DB; saw row-count drift: pre={pre_counts}, post={post_counts}"
+    )
+
+    assert len(candidates) == 1, (
+        f"expected exactly one M6.5 candidate against the M6.3 seed; "
+        f"saw {[c.sku for c in candidates]!r}"
+    )
+    only = candidates[0]
+    assert only.network_id == "net_demo_stockout"
+    assert only.warehouse_id == "wh_demo_east"
+    assert only.sku == "SKU_DEMO_LOW"
+    assert only.quantity_on_hand == 5.0
+    assert only.reorder_point == 20.0
+    assert only.safety_stock == 10.0
+    assert only.shortage_units == 15.0
+    assert only.severity_hint == SEVERITY_HINT_HIGH
+    assert only.reason_code == REASON_INVENTORY_BELOW_REORDER_POINT
+    assert only.candidate_id == (
+        "stockout_candidate_net_demo_stockout_wh_demo_east_SKU_DEMO_LOW"
+    )
+
+
+# ---------------------------------------------------------------------------
 # Audit invariant: every incident has at least one event + audit row
 # (already covered by unit tests in test_seed_data.py — repeat against
 # the live DB to catch any seed_database / merge ordering regression).
