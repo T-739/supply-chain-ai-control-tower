@@ -18,6 +18,7 @@ type Placeholder = {
   title: string;
   slice: string;
   description: string;
+  status: 'wired' | 'pending';
 };
 
 const PLACEHOLDERS: Placeholder[] = [
@@ -26,24 +27,28 @@ const PLACEHOLDERS: Placeholder[] = [
     slice: 'M4.4',
     description:
       'List of live exceptions (stockout-first, then carrier delay) with severity, status, SLA, and recommended route. The product entry point — not a generic dashboard.',
+    status: 'pending',
   },
   {
     title: 'Decision Workspace',
     slice: 'M4.5 / M4.6 / M4.8',
     description:
       'Per-incident detail with event context, evidence, governed recommendation, policy decision, and human-decision controls (approve / reject / override / request info). Rationale is required for reject and override.',
+    status: 'pending',
   },
   {
     title: 'Audit Timeline',
     slice: 'M4.7',
     description:
       'Append-only audit view: events, recommendations, policy decisions, human decisions, status transitions. Read-only — the database trigger rejects updates and deletes.',
+    status: 'pending',
   },
   {
     title: 'Demo User Context',
     slice: 'M4.3',
     description:
-      'Seeded demo identity selector (ops_manager / approver / admin) wired to localStorage and the X-Demo-User-Email request header. Not a real authentication system.',
+      'Seeded demo identity selector (ops_manager / approver / admin) persisted to localStorage and reused as the X-Demo-User-Email header on future write requests. Not a real authentication system.',
+    status: 'wired',
   },
 ];
 
@@ -90,7 +95,11 @@ export default function OperatorConsoleHome() {
                 <span className="ops-card__slice">{p.slice}</span>
               </div>
               <p className="ops-card__desc">{p.description}</p>
-              <p className="ops-card__stub">Placeholder — not wired yet.</p>
+              <p className="ops-card__stub">
+                {p.status === 'wired'
+                  ? 'Wired — see header switcher.'
+                  : 'Placeholder — not wired yet.'}
+              </p>
             </li>
           ))}
         </ul>

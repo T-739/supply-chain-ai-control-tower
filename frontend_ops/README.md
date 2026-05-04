@@ -29,44 +29,49 @@ Why the split (see `docs/product/ADR/ADR-002-operator-console-app-strategy.md`):
 
 **Do not modify `frontend/` to add operator write flows.**
 
-## Current scope — M4.2 (API client + typed schemas)
+## Current scope — M4.3 (demo user switcher)
 
-M4.1 shipped the app skeleton. M4.2 adds the API client foundation
-the later UI slices will call:
+M4.1 shipped the app skeleton. M4.2 added the API client foundation
+(Zod read schemas, typed fetch helpers, `/ops/:path*` rewrite). M4.3
+adds the demo identity layer the future write helpers will use:
 
-- `src/lib/opsApiConfig.ts` — env-driven Operations API base URL,
-  browser path prefix, demo-user header name constant.
-- `src/lib/opsSchemas.ts` — Zod schemas + inferred TypeScript types
-  for the four read responses currently exposed by `backend_ops`:
-  `GET /ops/health`, `GET /ops/incidents`,
-  `GET /ops/incidents/{id}`, `GET /ops/incidents/{id}/audit`.
-- `src/lib/opsApi.ts` — typed fetch helpers (`fetchHealth`,
-  `fetchIncidents`, `fetchIncidentDetail`, `fetchIncidentAudit`)
-  that validate every response with the matching Zod schema and
-  throw a categorised `OpsApiError` on failure.
-- `next.config.js` — `/ops/:path*` rewrite that proxies browser
-  traffic to the configured Operations API base URL so the UI is
-  CORS-free and same-origin.
+- `src/lib/demoUsers.ts` — the three seeded demo users (mirrors
+  `backend_ops/app/seed/demo_seed.py`), default email,
+  `localStorage` key, and `buildDemoUserHeader(email)` helper.
+- `src/components/DemoUserSwitcher.tsx` — client component that
+  renders the current identity in the shell header, lets the user
+  pick another seeded identity, and persists the selection to
+  `localStorage` under `frontend_ops.demoUserEmail`. Stale or
+  unknown stored values fall back to the default
+  (`ops_manager@example.com`).
+- `src/app/layout.tsx` — header now mounts `DemoUserSwitcher` in
+  place of the M4.1 placeholder slot.
 
-The landing page is intentionally still static — no `fetch` calls
-fire from the UI in M4.2. M4.4+ owns the first real pages.
+The switcher is a **demo affordance**, not production
+authentication: there is no password, no session cookie, no OAuth.
+`backend_ops` resolves the `X-Demo-User-Email` header to a seeded
+user via the `resolve_demo_user` dependency (ADR-005); missing or
+unknown values are rejected with 401.
 
-### In scope for M4.2
+### In scope for M4.3
 
-- Zod-based read schemas mirroring `backend_ops/app/schemas/operations.py`
-  and `backend_ops/app/core/config.py`.
-- Read-only fetch helpers for the four routes above.
-- `OpsApiError` with `kind` (`network` / `http` / `parse` / `decode`),
-  `status`, and FastAPI `detail`.
-- Next.js rewrite under `/ops/:path*`.
-- `OPERATIONS_API_BASE_URL` env var, documented below.
-- `DEMO_USER_HEADER_NAME` constant exported for M4.3.
+- Seeded user list aligned with ADR-005 and
+  `backend_ops/app/seed/demo_seed.py`.
+- `localStorage` persistence with safe fallback on stale / unknown
+  values.
+- Header-mounted switcher visible on the landing page.
+- `buildDemoUserHeader(email)` helper for M4.4+ write requests.
+- `DEMO_USER_HEADER_NAME` constant continues to live in
+  `opsApiConfig.ts` and is re-used (not re-declared) by
+  `demoUsers.ts`.
 
-### Out of scope for M4.2
+### Out of scope for M4.3
 
 The following deliberately do **not** ship in this slice:
 
-- Demo user switcher and `X-Demo-User-Email` request wiring (M4.3)
+- Attaching `X-Demo-User-Email` to read-route fetches — read routes
+  do not require identity.
+- Write-route client helpers and write UI flows (M4.4–M4.8).
 - Incident Queue page (M4.4)
 - Incident Detail page (M4.5)
 - Decision Workspace form (M4.6)
@@ -135,12 +140,44 @@ import { fetchIncidents } from '@/lib/opsApi';
 const { items, count } = await fetchIncidents({ status: 'OPEN' });
 ```
 
-### `X-Demo-User-Email` (ADR-005)
+### `X-Demo-User-Email` and seeded users (ADR-005)
 
-The header name is exported from `src/lib/opsApiConfig.ts` as
-`DEMO_USER_HEADER_NAME`. M4.2 does **not** read or send the header
-yet. M4.3 wires the demo user switcher and starts attaching the
-header on every request that hits a write route.
+`backend_ops/` has **no production authentication** in v0.1. Identity
+on signed decisions and on every operator-triggered write comes from
+a single HTTP header, `X-Demo-User-Email`, which the backend resolves
+to one of three seeded users:
+
+| Email                       | Role          |
+|-----------------------------|---------------|
+| `ops_manager@example.com`   | `OPS_MANAGER` |
+| `approver@example.com`      | `APPROVER`    |
+| `admin@example.com`         | `ADMIN`       |
+
+These three rows are created by the `backend_ops` demo seed
+(`backend_ops/app/seed/demo_seed.py`) and mirrored verbatim in
+`src/lib/demoUsers.ts`. Adding or renaming a user is a backend seed
+change; the frontend list must move with it.
+
+**State and persistence (M4.3):**
+
+- The shell header mounts `DemoUserSwitcher`, which lets the demo
+  operator pick which seeded user the Operator Console acts as.
+- The selected email is persisted to `localStorage` under the key
+  `frontend_ops.demoUserEmail`.
+- On first load (or when the stored value is unknown / stale), the
+  switcher falls back to `ops_manager@example.com`.
+- The header name lives in **one** place — `DEMO_USER_HEADER_NAME`
+  in `src/lib/opsApiConfig.ts`. The `buildDemoUserHeader(email)`
+  helper in `src/lib/demoUsers.ts` is the only thing M4.4+ write
+  helpers should use to attach it to a request.
+- Read-route helpers in `opsApi.ts` deliberately do **not** attach
+  the header. Read routes do not require identity, and attaching it
+  would muddy the boundary between the read and write surfaces.
+
+**Demo, not production.** This is a portfolio-grade local demo. The
+switcher is a UI affordance, not an authentication boundary. Any
+later production deployment swaps this layer for a real auth
+provider without changing the audit shape.
 
 ## Stack
 

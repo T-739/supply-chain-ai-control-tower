@@ -76,19 +76,6 @@ h3 { font-size: 1rem; }
 .ops-shell__brand-line-1 { font-weight: 600; }
 .ops-shell__brand-line-2 { font-size: 0.85em; color: var(--fg-muted); }
 
-.ops-shell__user-slot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  font-size: 0.85em;
-  border: 1px dashed var(--border-strong);
-  border-radius: 6px;
-  padding: 6px 10px;
-  min-width: 180px;
-}
-.ops-shell__user-slot-label { color: var(--fg-muted); font-size: 0.78em; }
-.ops-shell__user-slot-value { color: var(--fg-muted); font-style: italic; }
-
 .ops-shell__main {
   flex: 1 1 auto;
   padding: 24px;
@@ -183,6 +170,65 @@ h3 { font-size: 1rem; }
   font-style: italic;
 }
 
+/* ---------- Demo user switcher ---------- */
+
+.demo-user-switcher {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: var(--bg-panel);
+  min-width: 280px;
+  max-width: 360px;
+  font-size: 0.85em;
+}
+.demo-user-switcher__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.demo-user-switcher__label {
+  color: var(--fg-muted);
+  font-size: 0.78em;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.demo-user-switcher__badge {
+  font-size: 0.65em;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  border: 1px solid #e0c688;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.demo-user-switcher__field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+.demo-user-switcher__field-label {
+  font-size: 0.72em;
+  color: var(--fg-muted);
+}
+.demo-user-switcher__select {
+  padding: 6px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-panel);
+  font: inherit;
+}
+.demo-user-switcher__hint {
+  margin: 4px 0 0 0;
+  color: var(--fg-muted);
+  font-size: 0.78em;
+}
+
 /* ---------- Narrow viewport ---------- */
 
 @media (max-width: 720px) {
@@ -191,9 +237,9 @@ h3 { font-size: 1rem; }
     align-items: stretch;
     gap: 10px;
   }
-  .ops-shell__user-slot {
-    align-items: flex-start;
+  .demo-user-switcher {
     min-width: 0;
+    max-width: none;
   }
   .ops-shell__main { padding: 16px; }
 }

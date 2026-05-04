@@ -1,6 +1,8 @@
 import type { Metadata } from 'next';
 import type { ReactNode } from 'react';
 
+import { DemoUserSwitcher } from '@/components/DemoUserSwitcher';
+
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -27,14 +29,11 @@ export default function RootLayout({
                 Operator Console · supervised exception handling
               </span>
             </div>
-            <div className="ops-shell__user-slot" aria-label="Demo user (placeholder)">
-              <span className="ops-shell__user-slot-label">Demo user</span>
-              <span className="ops-shell__user-slot-value">— not wired —</span>
-            </div>
+            <DemoUserSwitcher />
           </header>
           <main className="ops-shell__main">{children}</main>
           <footer className="ops-shell__footer">
-            M4.1 skeleton · separate from B5 Evidence Console (frontend/)
+            Operator Console · separate from B5 Evidence Console (frontend/)
           </footer>
         </div>
       </body>
