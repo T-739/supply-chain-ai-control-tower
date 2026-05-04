@@ -29,13 +29,45 @@ from sqlalchemy.orm import Session
 
 from backend_ops.app.core.exceptions import ConflictError, NotFoundError
 from backend_ops.app.models.operations import AuditLog, Event, Incident
+from backend_ops.app.repositories import action_attempts as action_attempts_repo
 from backend_ops.app.repositories import audit_logs as audit_logs_repo
 from backend_ops.app.repositories import events as events_repo
 from backend_ops.app.repositories import incidents as incidents_repo
+from backend_ops.app.repositories import (
+    observed_outcomes as observed_outcomes_repo,
+)
 from backend_ops.app.services import audit as audit_service
 from backend_ops.app.services import events as events_service
 
 STATUS_TRANSITIONED_AUDIT_NAME = "incident.status.transitioned"
+
+# --- M5.6 close-incident lifecycle guard ----------------------------------
+#
+# Per `docs/product/M5_6_CLOSE_INCIDENT_LIFECYCLE_CONTRACT.md`,
+# entering the operational-close status `RESOLVED` requires
+# evidence that the supervised chain produced operational
+# consequences:
+#
+#   - at least one `action_attempts` row for the incident, AND
+#   - at least one `observed_outcomes` row for the incident.
+#
+# The guard does NOT fire on the archival `RESOLVED → CLOSED`
+# transition; that step is bookkeeping after the lifecycle
+# invariant has already been satisfied at the RESOLVED step, and
+# operational evidence is append-only so the rows still exist.
+#
+# Non-CLOSED / non-RESOLVED transitions
+# (`OPEN → WAITING_HUMAN`, `WAITING_HUMAN → ACTION_SUBMITTED`)
+# are unchanged.
+
+CLOSE_INCIDENT_TERMINAL_STATUS = "RESOLVED"
+
+REASON_CLOSE_INCIDENT_REQUIRES_ACTION_ATTEMPT = (
+    "CLOSE_INCIDENT_REQUIRES_ACTION_ATTEMPT"
+)
+REASON_CLOSE_INCIDENT_REQUIRES_OBSERVED_OUTCOME = (
+    "CLOSE_INCIDENT_REQUIRES_OBSERVED_OUTCOME"
+)
 
 # Strict v0.1 lifecycle graph. RFC §10.4 lists five statuses:
 # OPEN, WAITING_HUMAN, ACTION_SUBMITTED, RESOLVED, CLOSED. The
@@ -330,6 +362,37 @@ def _validate_transition(current: str, target: str) -> None:
         )
 
 
+def _assert_close_incident_evidence(
+    session: Session, incident_id: str
+) -> None:
+    """M5.6 lifecycle guard — read-only invariant check.
+
+    Before an incident enters the operational-close status
+    (`RESOLVED`), the supervised chain must have produced both
+    sides of the action / outcome loop:
+
+    - at least one `action_attempts` row, and
+    - at least one `observed_outcomes` row.
+
+    Raises `ConflictError` carrying a closed reason code when
+    either side is missing. Pure read: this helper does not write,
+    flush, commit, or roll back. The matching audit row stays the
+    standard `incident.status.transitioned` row produced by the
+    surrounding `transition_incident_status` call — no new audit
+    event name is introduced.
+    """
+    attempts = action_attempts_repo.list_for_incident(session, incident_id)
+    if not attempts:
+        raise ConflictError(REASON_CLOSE_INCIDENT_REQUIRES_ACTION_ATTEMPT)
+    outcomes = observed_outcomes_repo.list_for_incident(
+        session, incident_id
+    )
+    if not outcomes:
+        raise ConflictError(
+            REASON_CLOSE_INCIDENT_REQUIRES_OBSERVED_OUTCOME
+        )
+
+
 def transition_incident_status(
     session: Session,
     *,
@@ -361,6 +424,12 @@ def transition_incident_status(
 
     previous_status = incident.status
     _validate_transition(previous_status, target_status)
+
+    # M5.6 lifecycle guard: entering RESOLVED requires evidence
+    # the supervised chain produced an action attempt and an
+    # observed outcome. Other targets are unguarded.
+    if target_status == CLOSE_INCIDENT_TERMINAL_STATUS:
+        _assert_close_incident_evidence(session, incident_id)
 
     previous_updated_at = incident.updated_at
     new_updated = now or _utc_now()

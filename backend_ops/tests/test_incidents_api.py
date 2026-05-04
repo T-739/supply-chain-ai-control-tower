@@ -1844,6 +1844,23 @@ def test_status_transition_all_legal_edges(
         "backend_ops.app.repositories.incidents.get_by_id",
         lambda session, ident: incident,
     )
+    # M5.6 lifecycle guard: transitioning to RESOLVED requires
+    # at least one action_attempt + one observed_outcome for the
+    # incident. This test exercises the M2.6 graph mechanics, not
+    # the lifecycle invariant, so we pre-seed both repos with
+    # sentinel non-empty lists. The dedicated lifecycle invariant
+    # tests live in `test_close_incident_lifecycle_m5.py`.
+    if target == "RESOLVED":
+        monkeypatch.setattr(
+            "backend_ops.app.repositories.action_attempts."
+            "list_for_incident",
+            lambda session, incident_id: [object()],
+        )
+        monkeypatch.setattr(
+            "backend_ops.app.repositories.observed_outcomes."
+            "list_for_incident",
+            lambda session, incident_id: [object()],
+        )
     _patch_now(monkeypatch)
 
     response = client.post(
