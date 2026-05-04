@@ -31,17 +31,18 @@ REV_PROMPT_VERSIONS = "0007_prompt_versions"
 REV_LLM_CALL_LOGS = "0008_llm_call_logs"
 REV_PRE_M4_GUARDS = "0009_pre_m4_guards"
 REV_ACTION_OUTCOMES = "0010_action_outcomes"
+REV_NETWORK_TABLES = "0011_network_tables"
+# M6.2.0 — descriptive on-disk filename is
+# `0012_audit_log_scope_generalization.py`; the in-file revision id
+# is shortened to fit Postgres' alembic_version.version_num
+# VARCHAR(32) limit.
+REV_AUDIT_LOG_SCOPE_GEN = "0012_audit_log_scope_gen"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
 RECOMMENDATION_TABLES = {"recommendations", "policy_decisions"}
 ACTION_OUTCOME_TABLES = {"action_attempts", "observed_outcomes"}
-
-# After M5.1a `action_attempts` and `observed_outcomes` are
-# legitimately created by 0010. The remaining entries below are
-# still future-only.
-FORBIDDEN_FUTURE_TABLES = {
-    "evidence_exports",
+NETWORK_TABLES = {
     "supply_networks",
     "suppliers",
     "warehouses",
@@ -51,6 +52,23 @@ FORBIDDEN_FUTURE_TABLES = {
     "cost_policies",
     "sla_policies",
 }
+
+# After M6.1 the configurable-twin tables are legitimately created
+# by 0011. The set below is the remaining future-only set; we keep
+# the configurable-twin names in the parametrize matrix for the M5
+# and earlier revisions so old migrations cannot regress and start
+# referencing them.
+FORBIDDEN_FUTURE_TABLES = {
+    "evidence_exports",
+}
+
+# Tables that must not be referenced by any pre-M6.1 revision file.
+# This reuses FORBIDDEN_FUTURE_TABLES (still-future) plus the M6.1
+# tables (legitimately created in 0011 but must not appear in
+# 0002–0010).
+FORBIDDEN_TABLES_FOR_PRE_M6_1_REVISIONS = (
+    FORBIDDEN_FUTURE_TABLES | NETWORK_TABLES
+)
 
 
 def _script_dir() -> ScriptDirectory:
@@ -92,12 +110,12 @@ def _executable_section(file_name: str) -> str:
 ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
 
 
-def test_alembic_heads_reports_action_outcomes_as_head() -> None:
+def test_alembic_heads_reports_audit_log_scope_gen_as_head() -> None:
     # ScriptDirectory.get_heads() returns a list, not a tuple. After
-    # the M5.1a action / outcome migration the head is
-    # `0010_action_outcomes`.
+    # the M6.2.0 audit-log scope generalization migration the head
+    # is `0012_audit_log_scope_gen`.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_ACTION_OUTCOMES], (
+    assert heads == [REV_AUDIT_LOG_SCOPE_GEN], (
         f"unexpected heads: {heads}"
     )
 
@@ -119,11 +137,13 @@ def test_every_revision_id_fits_alembic_version_num() -> None:
     )
 
 
-def test_revision_chain_is_linear_baseline_to_action_outcomes() -> None:
+def test_revision_chain_is_linear_baseline_to_audit_log_scope_gen() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
     assert chain_top_down == [
+        REV_AUDIT_LOG_SCOPE_GEN,
+        REV_NETWORK_TABLES,
         REV_ACTION_OUTCOMES,
         REV_PRE_M4_GUARDS,
         REV_LLM_CALL_LOGS,
@@ -149,6 +169,8 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_llm = script.get_revision(REV_LLM_CALL_LOGS)
     rev_pre_m4 = script.get_revision(REV_PRE_M4_GUARDS)
     rev_action_outcomes = script.get_revision(REV_ACTION_OUTCOMES)
+    rev_network_tables = script.get_revision(REV_NETWORK_TABLES)
+    rev_audit_log_scope_gen = script.get_revision(REV_AUDIT_LOG_SCOPE_GEN)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
@@ -180,6 +202,14 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     assert (
         rev_action_outcomes is not None
         and rev_action_outcomes.down_revision == REV_PRE_M4_GUARDS
+    )
+    assert (
+        rev_network_tables is not None
+        and rev_network_tables.down_revision == REV_ACTION_OUTCOMES
+    )
+    assert (
+        rev_audit_log_scope_gen is not None
+        and rev_audit_log_scope_gen.down_revision == REV_NETWORK_TABLES
     )
 
 
@@ -246,7 +276,9 @@ def test_0003_creates_only_initial_ops_tables() -> None:
         "0010_action_outcomes.py",
     ],
 )
-@pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
+@pytest.mark.parametrize(
+    "forbidden", sorted(FORBIDDEN_TABLES_FOR_PRE_M6_1_REVISIONS)
+)
 def test_revisions_do_not_mention_future_tables(
     revision_file: str, forbidden: str
 ) -> None:

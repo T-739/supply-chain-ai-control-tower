@@ -22,6 +22,7 @@ from sqlalchemy import (
     String,
     Text,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -39,6 +40,14 @@ EVENT_SOURCE_TYPES = ("CSV", "WEBHOOK", "MANUAL", "MOCK_CONNECTOR")
 AUDIT_ACTOR_TYPES = ("SYSTEM", "USER", "CONNECTOR")
 HUMAN_DECISION_TYPES = ("APPROVE", "REJECT", "OVERRIDE", "REQUEST_MORE_INFO")
 SELECTED_ACTION_TYPES = ("EXPEDITE", "TRANSFER", "COMPENSATE", "NO_ACTION")
+
+# M6.2.0 — audit_logs scope generalization. Rows are now scoped by
+# (entity_type, entity_id) pair; the legacy incident_id column
+# becomes nullable so non-incident product writes (starting with
+# `SUPPLY_NETWORK`) can also be audited in the same table.
+AUDIT_ENTITY_INCIDENT = "INCIDENT"
+AUDIT_ENTITY_SUPPLY_NETWORK = "SUPPLY_NETWORK"
+AUDIT_ENTITY_TYPES = (AUDIT_ENTITY_INCIDENT, AUDIT_ENTITY_SUPPLY_NETWORK)
 
 
 def _in_clause(column: str, values: tuple[str, ...]) -> str:
@@ -137,16 +146,55 @@ class AuditLog(Base):
             _in_clause("actor_type", AUDIT_ACTOR_TYPES),
             name="ck_audit_logs_actor_type",
         ),
+        # M6.2.0 — closed entity-type vocabulary.
+        CheckConstraint(
+            _in_clause("entity_type", AUDIT_ENTITY_TYPES),
+            name="ck_audit_logs_entity_type",
+        ),
+        # M6.2.0 — scope consistency:
+        # - INCIDENT rows must carry incident_id (legacy + new).
+        # - non-INCIDENT rows must have incident_id IS NULL and
+        #   entity_id IS NOT NULL.
+        CheckConstraint(
+            "(entity_type = 'INCIDENT' AND incident_id IS NOT NULL) "
+            "OR (entity_type <> 'INCIDENT' "
+            "AND incident_id IS NULL AND entity_id IS NOT NULL)",
+            name="ck_audit_logs_scope_consistency",
+        ),
         Index("ix_audit_logs_incident_id", "incident_id"),
         Index("ix_audit_logs_created_at", "created_at"),
+        Index("ix_audit_logs_entity", "entity_type", "entity_id"),
     )
 
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    incident_id: Mapped[str] = mapped_column(
+    # M6.2.0 — nullable so non-incident product writes can use the
+    # same audit table. Existing incident audit rows continue to set
+    # this column. The scope-consistency CHECK above guarantees that
+    # any row with `entity_type='INCIDENT'` still has `incident_id`
+    # populated.
+    incident_id: Mapped[str | None] = mapped_column(
         String(64),
         ForeignKey("incidents.id", ondelete="RESTRICT"),
-        nullable=False,
+        nullable=True,
     )
+    # M6.2.0 — closed entity-type vocabulary
+    # (see AUDIT_ENTITY_TYPES above). Server default `'INCIDENT'`
+    # so the migration's ADD COLUMN does not require a row rewrite
+    # and any pre-existing rows are interpreted as incident-scoped.
+    # Python-side `default` mirrors the server default so ORM
+    # construction without an explicit entity_type still produces
+    # an INCIDENT-scoped row pre-flush (the audit timeline schema
+    # requires the value to be a closed Literal even when the
+    # response is built before flush).
+    entity_type: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        default=AUDIT_ENTITY_INCIDENT,
+        server_default=text("'INCIDENT'"),
+    )
+    # M6.2.0 — non-incident rows must populate this; for incident
+    # rows it may be NULL (legacy) or equal to incident_id (new).
+    entity_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     actor_type: Mapped[str] = mapped_column(String(32), nullable=False)
     actor_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     event_name: Mapped[str] = mapped_column(String(128), nullable=False)
@@ -162,7 +210,9 @@ class AuditLog(Base):
         server_default=func.current_timestamp(),
     )
 
-    incident: Mapped[Incident] = relationship(back_populates="audit_logs")
+    incident: Mapped[Incident | None] = relationship(
+        back_populates="audit_logs"
+    )
 
 
 class HumanDecision(Base):

@@ -24,6 +24,10 @@ IncidentStatus = Literal[
 ]
 EventSourceType = Literal["CSV", "WEBHOOK", "MANUAL", "MOCK_CONNECTOR"]
 AuditActorType = Literal["SYSTEM", "USER", "CONNECTOR"]
+# M6.2.0 — closed entity-type vocabulary for the generalised
+# `audit_logs` table. Mirrors `AUDIT_ENTITY_TYPES` in
+# `backend_ops.app.models.operations`.
+AuditEntityType = Literal["INCIDENT", "SUPPLY_NETWORK"]
 HumanDecisionType = Literal["APPROVE", "REJECT", "OVERRIDE", "REQUEST_MORE_INFO"]
 SelectedActionType = Literal["EXPEDITE", "TRANSFER", "COMPENSATE", "NO_ACTION"]
 
@@ -55,8 +59,13 @@ class EventRead(_ReadModel):
 
 
 class AuditLogRead(_ReadModel):
+    # M6.2.0 — `incident_id` is nullable so non-incident audit
+    # rows (entity_type != 'INCIDENT') can serialise without a
+    # value. Existing incident audit rows continue to populate it.
     id: str
-    incident_id: str
+    incident_id: str | None = None
+    entity_type: AuditEntityType
+    entity_id: str | None = None
     actor_type: AuditActorType
     actor_id: str | None = None
     event_name: str

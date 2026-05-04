@@ -1368,11 +1368,18 @@ def _orm_audit_log(
     created_offset_minutes: int = 0,
     before_json: dict | None = None,
     after_json: dict | None = None,
+    entity_type: str = "INCIDENT",
+    entity_id: str | None = None,
 ) -> AuditLog:
     base = datetime(2026, 5, 1, 12, 0, 0, tzinfo=timezone.utc)
     row = AuditLog(
         id=id,
         incident_id=incident_id,
+        # M6.2.0 — every in-memory test row mirrors the migration's
+        # server-default semantics so the audit-timeline schema can
+        # serialise it without a flush.
+        entity_type=entity_type,
+        entity_id=entity_id if entity_id is not None else incident_id,
         actor_type=actor_type,
         actor_id=actor_id,
         event_name=event_name,

@@ -48,7 +48,11 @@ def test_operations_read_schemas_have_expected_fields() -> None:
         "received_at",
     }
     assert set(operations_schemas.AuditLogRead.model_fields) == {
-        "id", "incident_id", "actor_type", "actor_id", "event_name",
+        # M6.2.0 generalised the audit table — `entity_type` /
+        # `entity_id` joined the read shape and `incident_id`
+        # became optional.
+        "id", "incident_id", "entity_type", "entity_id",
+        "actor_type", "actor_id", "event_name",
         "before_json", "after_json", "created_at",
     }
     assert set(operations_schemas.HumanDecisionRead.model_fields) == {

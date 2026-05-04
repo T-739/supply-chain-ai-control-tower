@@ -576,7 +576,11 @@ def test_alembic_head_unchanged_after_m4_prep() -> None:
         if p.is_file() and p.suffix == ".py" and not p.name.startswith("_")
     )
     # M5.1a appended `0010_action_outcomes.py` (schema foundation
-    # only — no new route).
+    # only — no new route). M6.1 appended
+    # `0011_network_tables.py` (configurable-twin schema foundation
+    # only — no new route). M6.2.0 appended
+    # `0012_audit_log_scope_generalization.py` (audit-table
+    # generalization only — no new route).
     assert versions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -588,6 +592,8 @@ def test_alembic_head_unchanged_after_m4_prep() -> None:
         "0008_llm_call_logs.py",
         "0009_pre_m4_guards.py",
         "0010_action_outcomes.py",
+        "0011_network_tables.py",
+        "0012_audit_log_scope_generalization.py",
     ]
 
 
