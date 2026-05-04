@@ -855,6 +855,14 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         # - GET  /ops/networks/{network_id}
         "/ops/networks",
         "/ops/networks/{network_id}",
+        # M6.4 — top-level supply-network read-only child
+        # resource list routes (warehouses / inventory /
+        # suppliers / carriers / customer-zones).
+        "/ops/networks/{network_id}/warehouses",
+        "/ops/networks/{network_id}/inventory",
+        "/ops/networks/{network_id}/suppliers",
+        "/ops/networks/{network_id}/carriers",
+        "/ops/networks/{network_id}/customer-zones",
     }
     assert paths == expected
     method_paths = {
@@ -864,8 +872,9 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         for m in (route.methods or set())
         if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}
     }
-    assert len(method_paths) == 14, (
-        f"expected exactly 14 (path, method) /ops routes after M6.2; "
+    assert len(method_paths) == 19, (
+        f"expected exactly 19 (path, method) /ops routes after M6.4 "
+        f"(M6.2 + M6.4 child read routes); "
         f"saw {len(method_paths)}: {sorted(method_paths)}"
     )
 

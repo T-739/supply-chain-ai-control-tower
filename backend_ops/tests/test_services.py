@@ -248,6 +248,14 @@ def test_route_surface_matches_m2_8_expectation() -> None:
         ("/ops/networks", "POST"),
         ("/ops/networks", "GET"),
         ("/ops/networks/{network_id}", "GET"),
+        # M6.4 — top-level supply-network read-only child
+        # resource list routes (warehouses / inventory /
+        # suppliers / carriers / customer-zones).
+        ("/ops/networks/{network_id}/warehouses", "GET"),
+        ("/ops/networks/{network_id}/inventory", "GET"),
+        ("/ops/networks/{network_id}/suppliers", "GET"),
+        ("/ops/networks/{network_id}/carriers", "GET"),
+        ("/ops/networks/{network_id}/customer-zones", "GET"),
     }
     assert paths_methods == expected, (
         "Product route surface (M2.8 + M3.6b + M5.4.2 + M5.5.2 + M6.2) "

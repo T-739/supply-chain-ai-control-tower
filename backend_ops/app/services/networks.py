@@ -35,7 +35,14 @@ from sqlalchemy.orm import Session
 from backend_ops.app.core import ids
 from backend_ops.app.core.exceptions import ConflictError, NotFoundError
 from backend_ops.app.models.identity import User
-from backend_ops.app.models.network import SupplyNetwork
+from backend_ops.app.models.network import (
+    Carrier,
+    CustomerZone,
+    Inventory,
+    Supplier,
+    SupplyNetwork,
+    Warehouse,
+)
 from backend_ops.app.models.operations import (
     AUDIT_ENTITY_SUPPLY_NETWORK,
     AuditLog,
@@ -174,3 +181,57 @@ def create_supply_network(
     # FastAPI dependency still owns transaction boundaries.
     session.flush()
     return CreatedSupplyNetwork(network=network, audit_log=audit_log)
+
+
+# ---------------------------------------------------------------------------
+# M6.4 — read-only child list services.
+#
+# Every helper:
+# - verifies the parent supply network exists (raising
+#   `NotFoundError` -> 404 when it does not);
+# - calls the matching repository helper;
+# - returns a `list[...]` (never `None`); an empty list is valid
+#   when the parent network exists but has no children;
+# - writes no audit row;
+# - mutates no state;
+# - does not require demo identity (the route layer does not call
+#   `resolve_demo_user`, matching the existing read-route
+#   convention).
+# ---------------------------------------------------------------------------
+
+
+def list_warehouses_for_network(
+    session: Session, network_id: str
+) -> list[Warehouse]:
+    get_supply_network_or_raise(session, network_id)
+    return list(networks_repo.list_warehouses_for_network(session, network_id))
+
+
+def list_inventory_for_network(
+    session: Session, network_id: str
+) -> list[Inventory]:
+    get_supply_network_or_raise(session, network_id)
+    return list(networks_repo.list_inventory_for_network(session, network_id))
+
+
+def list_suppliers_for_network(
+    session: Session, network_id: str
+) -> list[Supplier]:
+    get_supply_network_or_raise(session, network_id)
+    return list(networks_repo.list_suppliers_for_network(session, network_id))
+
+
+def list_carriers_for_network(
+    session: Session, network_id: str
+) -> list[Carrier]:
+    get_supply_network_or_raise(session, network_id)
+    return list(networks_repo.list_carriers_for_network(session, network_id))
+
+
+def list_customer_zones_for_network(
+    session: Session, network_id: str
+) -> list[CustomerZone]:
+    get_supply_network_or_raise(session, network_id)
+    return list(
+        networks_repo.list_customer_zones_for_network(session, network_id)
+    )

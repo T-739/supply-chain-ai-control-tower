@@ -220,3 +220,60 @@ class GetSupplyNetworkResponse(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     network: SupplyNetworkRead
+
+
+# --- M6.4 — child-resource list response shapes ------------------------------
+#
+# Read-only response shapes for the five new
+# `GET /ops/networks/{network_id}/<child>` routes. Every shape:
+#
+# - is `extra="forbid"` so a stray field (oracle-truth, LLM, write
+#   payload) cannot leak through serialisation;
+# - carries the parent `network_id` for cross-checking and an
+#   explicit `count` matching the M2.3 incident-list pattern;
+# - lists only the matching M6.1 read schema (`WarehouseRead`,
+#   `InventoryRead`, etc.), which itself rejects child write
+#   fields and L1 / LLM keys;
+# - does **not** include cost_policies or sla_policies — those
+#   are deferred per the M6.4 contract until their JSON / targeting
+#   semantics are pinned.
+
+
+class ListWarehousesResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str
+    warehouses: list[WarehouseRead]
+    count: int
+
+
+class ListInventoryResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str
+    inventory: list[InventoryRead]
+    count: int
+
+
+class ListSuppliersResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str
+    suppliers: list[SupplierRead]
+    count: int
+
+
+class ListCarriersResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str
+    carriers: list[CarrierRead]
+    count: int
+
+
+class ListCustomerZonesResponse(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str
+    customer_zones: list[CustomerZoneRead]
+    count: int

@@ -145,6 +145,14 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks", "POST"),
     ("/ops/networks", "GET"),
     ("/ops/networks/{network_id}", "GET"),
+    # M6.4 — top-level supply-network read-only child
+    # resource list routes (warehouses / inventory /
+    # suppliers / carriers / customer-zones).
+    ("/ops/networks/{network_id}/warehouses", "GET"),
+    ("/ops/networks/{network_id}/inventory", "GET"),
+    ("/ops/networks/{network_id}/suppliers", "GET"),
+    ("/ops/networks/{network_id}/carriers", "GET"),
+    ("/ops/networks/{network_id}/customer-zones", "GET"),
 }
 
 _FRAMEWORK_PATHS = {

@@ -607,6 +607,14 @@ def test_route_surface_unchanged_after_m3_7() -> None:
         ("/ops/networks", "POST"),
         ("/ops/networks", "GET"),
         ("/ops/networks/{network_id}", "GET"),
+        # M6.4 — top-level supply-network read-only child
+        # resource list routes (warehouses / inventory /
+        # suppliers / carriers / customer-zones).
+        ("/ops/networks/{network_id}/warehouses", "GET"),
+        ("/ops/networks/{network_id}/inventory", "GET"),
+        ("/ops/networks/{network_id}/suppliers", "GET"),
+        ("/ops/networks/{network_id}/carriers", "GET"),
+        ("/ops/networks/{network_id}/customer-zones", "GET"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

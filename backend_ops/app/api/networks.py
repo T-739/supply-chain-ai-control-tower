@@ -1,7 +1,8 @@
-"""Operations API supply-network routes (M6.2).
+"""Operations API supply-network routes.
 
-Surface added by this slice (deliberately narrow):
+Surface as of M6.4:
 
+M6.2 — top-level supply-network surface:
 - `POST /ops/networks` — create one supply network. Requires
   `X-Demo-User-Email`; writes one `supply_networks` row plus
   exactly one generalized audit row
@@ -12,11 +13,19 @@ Surface added by this slice (deliberately narrow):
   `organization_id` / `include_inactive` filters.
 - `GET /ops/networks/{network_id}` — read one network by id.
 
+M6.4 — read-only child-resource lists, scoped under a network:
+- `GET /ops/networks/{network_id}/warehouses`
+- `GET /ops/networks/{network_id}/inventory`
+- `GET /ops/networks/{network_id}/suppliers`
+- `GET /ops/networks/{network_id}/carriers`
+- `GET /ops/networks/{network_id}/customer-zones`
+
 Out of scope:
 
 - No PUT / PATCH / DELETE.
-- No supplier / warehouse / carrier / customer-zone / inventory /
-  cost-policy / SLA-policy routes.
+- No child create / update / delete.
+- No cost-policy / SLA-policy routes (their JSON / targeting
+  semantics need a dedicated contract before exposing them).
 - No CSV / JSON import, no mock webhook, no twin-driven incident
   generation, no twin-context recommendation update.
 - No `incidents.network_id` FK.
@@ -28,6 +37,15 @@ Per the existing M2/M3/M5 convention, read routes do not require
 ADR-003 routes generate IDs and call services; services own the
 business logic; the request-time DB dependency owns transaction
 boundaries.
+
+Route ordering: FastAPI matches the more specific path templates
+(`/ops/networks/{network_id}/warehouses`, etc.) before the
+catch-all `/ops/networks/{network_id}` automatically because each
+template is a distinct path string in the routing trie. The route
+ordering test (`test_network_detail_still_returns_network_not_child`
+in `test_network_child_read_api_m6.py`) re-asserts this so a
+future move of decorator order cannot accidentally swallow the
+child routes into the parent detail handler.
 """
 
 from __future__ import annotations
@@ -41,11 +59,21 @@ from backend_ops.app.core.exceptions import ConflictError
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.network import (
+    CarrierRead,
     CreateSupplyNetworkRequest,
     CreateSupplyNetworkResponse,
+    CustomerZoneRead,
     GetSupplyNetworkResponse,
+    InventoryRead,
+    ListCarriersResponse,
+    ListCustomerZonesResponse,
+    ListInventoryResponse,
+    ListSuppliersResponse,
     ListSupplyNetworksResponse,
+    ListWarehousesResponse,
+    SupplierRead,
     SupplyNetworkRead,
+    WarehouseRead,
 )
 from backend_ops.app.services import networks as networks_service
 from backend_ops.app.services.networks import (
@@ -139,10 +167,105 @@ def get_supply_network(
 
     Raises `NotFoundError` (mapped to 404 by the app-level handler)
     when no network with the given id exists. Child resources
-    (suppliers, warehouses, …) are intentionally not included —
-    their dedicated CRUD slices ship later.
+    (suppliers, warehouses, …) are exposed via their dedicated
+    `GET /ops/networks/{network_id}/<child>` routes (M6.4) and
+    are intentionally NOT bundled into this detail response.
     """
     network = networks_service.get_supply_network_or_raise(session, network_id)
     return GetSupplyNetworkResponse(
         network=SupplyNetworkRead.model_validate(network)
+    )
+
+
+# ---------------------------------------------------------------------------
+# M6.4 — read-only child-resource list routes.
+#
+# Each route:
+# - is GET-only;
+# - does not require `X-Demo-User-Email` (matches the existing M2
+#   read-route convention);
+# - delegates parent-existence verification + ordering + repo
+#   access to the matching service function;
+# - returns a `Listed<Child>Response` with the closed M6.1
+#   `<Child>Read` shape;
+# - returns 404 (`NotFoundError` -> app-level handler) when the
+#   parent network does not exist;
+# - writes no audit row, mutates no row.
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{network_id}/warehouses",
+    response_model=ListWarehousesResponse,
+)
+def list_network_warehouses(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListWarehousesResponse:
+    rows = networks_service.list_warehouses_for_network(session, network_id)
+    items = [WarehouseRead.model_validate(row) for row in rows]
+    return ListWarehousesResponse(
+        network_id=network_id, warehouses=items, count=len(items)
+    )
+
+
+@router.get(
+    "/{network_id}/inventory",
+    response_model=ListInventoryResponse,
+)
+def list_network_inventory(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListInventoryResponse:
+    rows = networks_service.list_inventory_for_network(session, network_id)
+    items = [InventoryRead.model_validate(row) for row in rows]
+    return ListInventoryResponse(
+        network_id=network_id, inventory=items, count=len(items)
+    )
+
+
+@router.get(
+    "/{network_id}/suppliers",
+    response_model=ListSuppliersResponse,
+)
+def list_network_suppliers(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListSuppliersResponse:
+    rows = networks_service.list_suppliers_for_network(session, network_id)
+    items = [SupplierRead.model_validate(row) for row in rows]
+    return ListSuppliersResponse(
+        network_id=network_id, suppliers=items, count=len(items)
+    )
+
+
+@router.get(
+    "/{network_id}/carriers",
+    response_model=ListCarriersResponse,
+)
+def list_network_carriers(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListCarriersResponse:
+    rows = networks_service.list_carriers_for_network(session, network_id)
+    items = [CarrierRead.model_validate(row) for row in rows]
+    return ListCarriersResponse(
+        network_id=network_id, carriers=items, count=len(items)
+    )
+
+
+@router.get(
+    "/{network_id}/customer-zones",
+    response_model=ListCustomerZonesResponse,
+)
+def list_network_customer_zones(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListCustomerZonesResponse:
+    rows = networks_service.list_customer_zones_for_network(
+        session, network_id
+    )
+    items = [CustomerZoneRead.model_validate(row) for row in rows]
+    return ListCustomerZonesResponse(
+        network_id=network_id, customer_zones=items, count=len(items)
     )

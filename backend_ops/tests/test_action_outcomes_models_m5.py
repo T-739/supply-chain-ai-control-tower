@@ -376,6 +376,14 @@ def test_m5_1a_models_did_not_register_a_new_route() -> None:
         # M6.2 — top-level supply-network CRUD foundation.
         "/ops/networks",
         "/ops/networks/{network_id}",
+        # M6.4 — top-level supply-network read-only child
+        # resource list routes (warehouses / inventory /
+        # suppliers / carriers / customer-zones).
+        "/ops/networks/{network_id}/warehouses",
+        "/ops/networks/{network_id}/inventory",
+        "/ops/networks/{network_id}/suppliers",
+        "/ops/networks/{network_id}/carriers",
+        "/ops/networks/{network_id}/customer-zones",
     }
     actual = {
         route.path

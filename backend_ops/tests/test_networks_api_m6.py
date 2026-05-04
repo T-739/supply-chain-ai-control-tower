@@ -243,6 +243,14 @@ _M6_2_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks", "POST"),
     ("/ops/networks", "GET"),
     ("/ops/networks/{network_id}", "GET"),
+    # M6.4 — top-level supply-network read-only child resource list
+    # routes (warehouses / inventory / suppliers / carriers /
+    # customer-zones).
+    ("/ops/networks/{network_id}/warehouses", "GET"),
+    ("/ops/networks/{network_id}/inventory", "GET"),
+    ("/ops/networks/{network_id}/suppliers", "GET"),
+    ("/ops/networks/{network_id}/carriers", "GET"),
+    ("/ops/networks/{network_id}/customer-zones", "GET"),
 }
 
 
@@ -264,26 +272,47 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 
 
 def test_ops_route_surface_has_exactly_14_entries_after_m6_2() -> None:
+    """Historical M6.2 pin — extended in M6.4 to the 19-route shape.
+
+    The original assertion was "after M6.2 the surface is 14 routes";
+    M6.4 added the five read-only child routes
+    (`/ops/networks/{network_id}/warehouses` etc.) bringing the
+    canonical surface to 19. The pin name is preserved for grep
+    continuity but the expected size now reflects the M6.4 surface.
+    """
     observed = _observed_business_routes()
     assert observed == _M6_2_ROUTE_SURFACE, (
-        "M6.2 must produce exactly 14 (path, method) /ops routes:\n  "
+        "/ops route surface drifted. Expected (M6.4):\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(_M6_2_ROUTE_SURFACE))
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 14
+    assert len(observed) == 19
 
 
 def test_m6_2_introduces_exactly_three_network_routes() -> None:
+    """M6.2 introduced exactly three top-level network routes; M6.4
+    adds five more under the same `/ops/networks/...` prefix. This
+    assertion locks the union of the M6.2 + M6.4 supply-network
+    surface so a future slice that adds a stray network route fails
+    here with one diagnostic.
+    """
     observed = _observed_business_routes()
     network_routes = {
         (path, method) for (path, method) in observed
         if path.startswith("/ops/networks")
     }
     assert network_routes == {
+        # M6.2 — top-level supply-network CRUD foundation.
         ("/ops/networks", "POST"),
         ("/ops/networks", "GET"),
         ("/ops/networks/{network_id}", "GET"),
+        # M6.4 — read-only child-resource list routes.
+        ("/ops/networks/{network_id}/warehouses", "GET"),
+        ("/ops/networks/{network_id}/inventory", "GET"),
+        ("/ops/networks/{network_id}/suppliers", "GET"),
+        ("/ops/networks/{network_id}/carriers", "GET"),
+        ("/ops/networks/{network_id}/customer-zones", "GET"),
     }
 
 
