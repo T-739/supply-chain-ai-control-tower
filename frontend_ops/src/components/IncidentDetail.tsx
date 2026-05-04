@@ -19,6 +19,7 @@ import { useEffect, useState } from 'react';
 
 import { ActionExecutionPanel } from '@/components/ActionExecutionPanel';
 import { AuditTimeline } from '@/components/AuditTimeline';
+import { CloseIncidentPanel } from '@/components/CloseIncidentPanel';
 import { HumanDecisionPanel } from '@/components/HumanDecisionPanel';
 import { RecordOutcomePanel } from '@/components/RecordOutcomePanel';
 import { RunRecommendationPanel } from '@/components/RunRecommendationPanel';
@@ -94,13 +95,18 @@ function BackLink() {
 function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
   const { incident, events } = data;
   // Bumped after any successful write (run-recommendation / sign
-  // human-decision / execute-action / record-outcome) to force
-  // `AuditTimeline` to refetch so the newly-appended audit row is
-  // immediately visible. Detail / events are not refetched here
-  // because none of these writes mutate the incident or its
-  // events on the backend (M5.4.2 records an `action_attempts`
-  // row + audit row, M5.5.2 records an `observed_outcomes` row +
-  // audit row, neither touches the incident).
+  // human-decision / execute-action / record-outcome /
+  // close-incident) to force `AuditTimeline` to refetch so the
+  // newly-appended audit row is immediately visible. Detail /
+  // events are not refetched here. M5.4.2 records an
+  // `action_attempts` row + audit row, M5.5.2 records an
+  // `observed_outcomes` row + audit row, and neither touches the
+  // incident. M5.7.4's close-incident path *does* mutate
+  // `incidents.status` + `updated_at` on the backend, but the
+  // `CloseIncidentPanel` surfaces the post-transition status from
+  // the response and tells the operator to reload for the page
+  // header to refresh — we deliberately do not optimistically
+  // mutate the parent incident here.
   const [auditRefreshKey, setAuditRefreshKey] = useState(0);
   const bumpAudit = () => setAuditRefreshKey((k) => k + 1);
 
@@ -124,6 +130,11 @@ function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
       <RecordOutcomePanel
         incidentId={incident.id}
         onOutcomeRecorded={bumpAudit}
+      />
+      <CloseIncidentPanel
+        incidentId={incident.id}
+        currentStatus={incident.status}
+        onIncidentResolved={bumpAudit}
       />
       <AuditTimeline incidentId={incident.id} refreshKey={auditRefreshKey} />
     </>

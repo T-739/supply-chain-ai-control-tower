@@ -55,8 +55,8 @@ beforeEach(() => {
   mockedFetchAudit.mockResolvedValue(auditEmpty);
 });
 
-describe('IncidentDetail composition (M5.7.2 + M5.7.3)', () => {
-  it('renders the M5.7.2 ActionExecutionPanel and M5.7.3 RecordOutcomePanel alongside the existing write panels', async () => {
+describe('IncidentDetail composition (M5.7.2 + M5.7.3 + M5.7.4)', () => {
+  it('renders all five M5 write panels alongside the existing read views', async () => {
     render(<IncidentDetail incidentId="inc_42" />);
 
     // Existing panels still mounted.
@@ -82,23 +82,14 @@ describe('IncidentDetail composition (M5.7.2 + M5.7.3)', () => {
     expect(
       screen.getByRole('region', { name: /record observed outcome/i }),
     ).toBeInTheDocument();
-  });
-
-  it('does not yet render close / resolve controls', async () => {
-    render(<IncidentDetail incidentId="inc_42" />);
-    await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: /execute action/i }),
-      ).toBeInTheDocument(),
-    );
+    // M5.7.4 — close-incident panel mounted (currentStatus is
+    // WAITING_HUMAN per the seeded detail, so the submit button
+    // is rendered).
     expect(
-      screen.queryByRole('button', { name: /close incident/i }),
-    ).toBeNull();
+      screen.getByRole('button', { name: /resolve incident/i }),
+    ).toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /resolve incident/i }),
-    ).toBeNull();
-    expect(
-      screen.queryByRole('button', { name: /transition status/i }),
-    ).toBeNull();
+      screen.getByRole('region', { name: /close incident/i }),
+    ).toBeInTheDocument();
   });
 });
