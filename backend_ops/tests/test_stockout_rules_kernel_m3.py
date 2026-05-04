@@ -700,6 +700,8 @@ def test_no_new_route_registered_in_m3_4() -> None:
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        "/ops/incidents/{incident_id}/execute-action",
     }
     actual_paths = {
         route.path for route in app.routes

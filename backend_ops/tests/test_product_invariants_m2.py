@@ -130,6 +130,11 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/incidents/{incident_id}/audit", "GET"),
     # M3.6b — operator-triggered run-recommendation endpoint.
     ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
+    # M5.4.2 — operator-triggered execute-action endpoint. Wraps the
+    # M5.4.1 service; writes one `action_attempts` row + one
+    # `audit_logs` row per call. The matching record-outcome route
+    # remains M5.5 territory.
+    ("/ops/incidents/{incident_id}/execute-action", "POST"),
 }
 
 _FRAMEWORK_PATHS = {
@@ -918,14 +923,16 @@ _FUTURE_MILESTONE_TOKENS: set[str] = {
 _FUTURE_ROUTE_PATH_FRAGMENTS = (
     # M3.6b landed `/run-recommendation`, so `/recommendation` and
     # `/recommendations` are no longer blockable substrings — the
-    # `EXPECTED_ROUTE_SURFACE` set above is the authoritative pin
-    # for the M3.6b route. Remaining fragments still guard M5 / M7.
+    # `EXPECTED_ROUTE_SURFACE` set above is the authoritative pin.
+    # M5.4.2 landed `/execute-action`, so it has been removed here
+    # for the same reason; the `EXPECTED_ROUTE_SURFACE` pin is now
+    # the single source of truth for that route. Remaining fragments
+    # still guard M5.5 / M7 territory.
     "/policy-decisions",
     "/actions",
     "/action-attempts",
     "/outcomes",
     "/observed-outcomes",
-    "/execute-action",
     "/record-outcome",
 )
 

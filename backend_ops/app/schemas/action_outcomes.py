@@ -1,4 +1,4 @@
-"""Pydantic v2 read schemas for the M5.1a action / outcome tables.
+"""Pydantic v2 read + response schemas for the M5 action / outcome surface.
 
 Per ADR-003, schemas are independent of SQLAlchemy models. This module
 MUST NOT import from `backend_ops.app.models.*` or any SQLAlchemy
@@ -6,15 +6,19 @@ class. The string `Literal[...]` enums mirror the model-level CHECK
 constraints; the duplication is intentional — the constraint guards
 the DB, the literal guards the API.
 
-Read schemas only. Create / write request schemas (and the matching
-write endpoints) are intentionally **not** introduced in this slice:
+Sections:
 
-- `POST /ops/incidents/{id}/execute-action` is owned by M5.3.
-- `POST /ops/incidents/{id}/record-outcome` is owned by M5.5.
-- `outcome_status` is intentionally typed as a free-form `str`. The
-  closed vocabulary is deferred to the M5.5 endpoint validation
-  layer; no Literal / enum is introduced here because the project
-  does not already carry a product-wide outcome-status vocabulary.
+- M5.1a: ORM-row read schemas (`ActionAttemptRead`,
+  `ObservedOutcomeRead`).
+- M5.4.2: response shape for
+  `POST /ops/incidents/{incident_id}/execute-action`
+  (`PreconditionRead`, `SimulationRead`,
+  `ExecuteActionResponse`). The M5.4.2 endpoint is the only
+  place those response shapes are consumed; the matching M5.5
+  record-outcome endpoint is still deferred.
+
+`outcome_status` remains a free-form `str` in M5.1a; the closed
+vocabulary is owned by the M5.5 endpoint and is not locked here.
 """
 
 from __future__ import annotations
@@ -73,3 +77,101 @@ class ObservedOutcomeRead(_ReadModel):
     customer_impact: str | None = None
     outcome_status: str = Field(min_length=1, max_length=64)
     recorded_at: datetime
+
+
+# --- M5.4.2 response shapes ------------------------------------------------
+#
+# These mirror the `ExecuteActionResult` dataclass from
+# `services.action_execution`. They are response-only — the route
+# does not accept a request body in M5.4.2 (the operator's intent is
+# encoded by the existing `human_decisions.selected_action_type` row,
+# or by `recommendations.governance_truth_json["recommended_action"]`
+# on the AUTO_EXECUTE path).
+#
+# `extra="forbid"` keeps the closed shape honest: a stray
+# `chain_of_thought`, `prompt`, or `llm_response` key on the dataclass
+# side would fail Pydantic validation here.
+
+
+PolicyRoute = Literal["AUTO_EXECUTE", "HUMAN_REQUIRED"]
+ExecutionDecisionSource = Literal["NONE", "POLICY_ROUTE", "HUMAN_DECISION"]
+HumanDecisionType = Literal[
+    "APPROVE", "REJECT", "OVERRIDE", "REQUEST_MORE_INFO"
+]
+
+
+class PreconditionRead(_ReadModel):
+    """Wire shape for the M5.2 precondition contract result.
+
+    Mirrors `ExecutionPreconditionResult` field-for-field. The
+    decision-source vocabulary is closed here (`Literal[...]`)
+    so the API contract surfaces the full closed set at the schema
+    layer.
+    """
+
+    model_config = ConfigDict(
+        from_attributes=True, frozen=True, extra="forbid"
+    )
+
+    allowed: bool
+    reason_code: str = Field(min_length=1, max_length=64)
+    policy_route: PolicyRoute | None = None
+    policy_decision_id: str | None = None
+    human_decision_id: str | None = None
+    human_decision_type: HumanDecisionType | None = None
+    decision_source: ExecutionDecisionSource
+
+
+class SimulationRead(_ReadModel):
+    """Wire shape for the M5.3 simulator result.
+
+    Mirrors `StockoutSimulationResult` field-for-field. `status`
+    is the closed M5.4.1 / M5.3 subset of the M5.1a
+    `action_attempts.status` vocabulary — the simulator only ever
+    emits `EXECUTED` or `FAILED`. PENDING / CANCELLED are M5.4.2 /
+    M5.6 lifecycle states owned outside the simulator and so are
+    deliberately excluded here.
+    """
+
+    model_config = ConfigDict(
+        from_attributes=True, frozen=True, extra="forbid"
+    )
+
+    incident_id: str
+    incident_type: str = Field(min_length=1, max_length=64)
+    action_type: str = Field(min_length=1, max_length=64)
+    status: Literal["EXECUTED", "FAILED"]
+    request_payload_json: dict[str, Any]
+    response_payload_json: dict[str, Any]
+    outcome_candidate_json: dict[str, Any] | None = None
+    reason_code: str = Field(min_length=1, max_length=64)
+    simulator_version: str = Field(min_length=1, max_length=64)
+
+
+class ExecuteActionResponse(BaseModel):
+    """Response body for `POST /ops/incidents/{incident_id}/execute-action`
+    (M5.4.2).
+
+    Shape:
+
+    - `action_attempt`  — the `action_attempts` row that was inserted.
+    - `audit_event_name` — closed literal `"action.execution.attempted"`.
+    - `audit_log_id`    — id of the matching `audit_logs` row.
+    - `precondition`    — the M5.2 verdict that authorised execution.
+    - `simulation`      — the M5.3 simulator output. The simulator's
+      `outcome_candidate_json` is surfaced here as a *candidate*; it
+      is **not** an `ObservedOutcome` and the M5.4.2 route does NOT
+      persist it. `observed_outcomes` writes are owned by M5.5.
+
+    Deliberately omits any `observed_outcome_id`, `llm_call_log_id`,
+    `chain_of_thought`, `reasoning`, `prompt`, or `llm_response`
+    field. `extra="forbid"` rejects stray keys at the schema layer.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    action_attempt: ActionAttemptRead
+    audit_event_name: Literal["action.execution.attempted"]
+    audit_log_id: str
+    precondition: PreconditionRead
+    simulation: SimulationRead

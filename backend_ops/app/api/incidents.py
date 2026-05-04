@@ -43,6 +43,12 @@ from backend_ops.app.core import ids
 from backend_ops.app.core.exceptions import ConflictError
 from backend_ops.app.db.dependencies import get_db_session
 from backend_ops.app.models.identity import User
+from backend_ops.app.schemas.action_outcomes import (
+    ActionAttemptRead,
+    ExecuteActionResponse,
+    PreconditionRead,
+    SimulationRead,
+)
 from backend_ops.app.schemas.operations import (
     AuditLogRead,
     AuditTimelineResponse,
@@ -67,10 +73,14 @@ from backend_ops.app.schemas.recommendations import (
     RecommendationRead,
     RunRecommendationResponse,
 )
+from backend_ops.app.services import action_execution as action_execution_service
 from backend_ops.app.services import events as events_service
 from backend_ops.app.services import human_decisions as human_decisions_service
 from backend_ops.app.services import incidents as incidents_service
 from backend_ops.app.services import recommendations as recommendations_service
+from backend_ops.app.services.action_execution import (
+    ACTION_EXECUTION_ATTEMPTED_AUDIT_NAME,
+)
 
 router = APIRouter(prefix="/ops/incidents", tags=["incidents"])
 
@@ -324,6 +334,80 @@ def run_recommendation(
     return RunRecommendationResponse(
         recommendation=recommendation,
         policy_decision=policy_decision,
+    )
+
+
+@router.post(
+    "/{incident_id}/execute-action",
+    response_model=ExecuteActionResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def execute_action(
+    incident_id: str,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+) -> ExecuteActionResponse:
+    """Execute the selected stockout action attempt for one incident
+    (M5.4.2).
+
+    Wraps the M5.4.1 `execute_action_for_incident` service. On
+    success the route persists exactly one `action_attempts` row
+    plus one `audit_logs` row
+    (`event_name="action.execution.attempted"`) in the request
+    transaction. The route does NOT mutate `incident.status` and
+    does NOT write any `observed_outcomes` row — outcome recording
+    is M5.5's concern.
+
+    Demo identity is resolved from the `X-Demo-User-Email` header
+    (ADR-005); missing / unknown / inactive users get 401. The
+    audit row records `actor_type="USER"` and `actor_id=user.id`
+    (the underlying service also accepts `actor_type="SYSTEM"` for
+    non-HTTP callers, but this operator-triggered route always
+    passes `USER`).
+
+    Errors:
+    - Missing incident → 404 (`NotFoundError` handler).
+    - Preconditions block (no policy decision, REJECT,
+      REQUEST_MORE_INFO, missing human decision, missing action
+      type) → 409 (`ConflictError` handler) carrying the closed
+      reason code.
+    - Invalid actor combinations → 409.
+    - DB-level uniqueness collision on action attempt id →
+      defensive 409 via local `IntegrityError` translation
+      (practically unreachable: each call mints a fresh UUID).
+
+    A simulator-side FAILED is **not** an HTTP error: the route
+    returns 201 with `action_attempt.status="FAILED"` plus the
+    matching audit row. Recording the failed attempt is the whole
+    point of supervised execution — the operator and audit
+    reviewer can see "we tried action X, it failed because Y"
+    instead of losing the trail.
+    """
+    try:
+        result = action_execution_service.execute_action_for_incident(
+            session,
+            incident_id,
+            actor_type="USER",
+            actor_id=user.id,
+        )
+    except IntegrityError as exc:  # pragma: no cover - defensive
+        raise ConflictError(
+            "action attempt could not be persisted because a "
+            "uniqueness constraint was violated"
+        ) from exc
+
+    return ExecuteActionResponse(
+        action_attempt=ActionAttemptRead.model_validate(
+            result.action_attempt
+        ),
+        audit_event_name=ACTION_EXECUTION_ATTEMPTED_AUDIT_NAME,
+        audit_log_id=result.audit_log.id,
+        precondition=PreconditionRead.model_validate(
+            result.precondition_result
+        ),
+        simulation=SimulationRead.model_validate(
+            result.simulation_result
+        ),
     )
 
 

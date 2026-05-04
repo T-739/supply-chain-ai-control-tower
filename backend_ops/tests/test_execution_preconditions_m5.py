@@ -607,10 +607,13 @@ def test_service_module_does_not_import_session_or_repositories() -> None:
     )
 
 
-# --- 13. No new route added in M5.2 --------------------------------------
+# --- 13. M5.2 itself adds no route; surface is the M3.6b + M5.4.2 set ----
 
 
-def test_route_surface_unchanged_after_m5_2a() -> None:
+def test_m5_2_did_not_introduce_a_new_route() -> None:
+    """M5.2 is route-free. The live surface today contains the
+    M3.6b set plus the M5.4.2 `execute-action` route; the M5.2
+    service module must remain importable without changing it."""
     expected = {
         "/ops/health",
         "/ops/incidents",
@@ -620,6 +623,8 @@ def test_route_surface_unchanged_after_m5_2a() -> None:
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        "/ops/incidents/{incident_id}/execute-action",
     }
     actual = {
         route.path
@@ -627,27 +632,25 @@ def test_route_surface_unchanged_after_m5_2a() -> None:
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual == expected, (
-        f"M5.2 must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
+        f"unexpected /ops route diff: {actual ^ expected}"
     )
 
 
-# --- 14. /execute-action and /record-outcome route fragments are absent ---
+# --- 14. /record-outcome route fragment is still absent ------------------
 
 
-@pytest.mark.parametrize(
-    "fragment", ["/execute-action", "/record-outcome"]
-)
-def test_forbidden_route_fragments_are_absent(fragment: str) -> None:
+def test_record_outcome_route_fragment_is_absent() -> None:
+    """`/record-outcome` belongs to the future M5.5 slice; it must
+    not exist on the live route surface."""
     illegal: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        if fragment in route.path:
+        if "/record-outcome" in route.path:
             for method in route.methods or set():
                 illegal.append((route.path, method))
     assert not illegal, (
-        f"M5.2 must not register any route containing {fragment!r}; "
+        "M5.2 must not register any /record-outcome route; "
         f"saw: {illegal}"
     )
 

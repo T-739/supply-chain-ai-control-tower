@@ -222,13 +222,16 @@ def test_no_new_route_registered_in_m3_9a() -> None:
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        "/ops/incidents/{incident_id}/execute-action",
     }
     actual_paths = {
         route.path for route in app.routes
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual_paths == expected_paths, (
-        "M3.9a must leave the M3.6b /ops route surface intact. "
+        "M3.9a must leave the /ops route surface intact "
+        "(plus the M5.4.2 execute-action route added later). "
         f"Extra: {actual_paths - expected_paths}; "
         f"Missing: {expected_paths - actual_paths}"
     )

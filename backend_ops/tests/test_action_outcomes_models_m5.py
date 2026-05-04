@@ -350,10 +350,12 @@ def test_action_outcome_models_have_correct_class_names() -> None:
 # --- Route surface unchanged in M5.1a -------------------------------------
 
 
-def test_no_new_route_registered_in_m5_1a() -> None:
-    """Importing the new model + schema modules must not change the
-    live FastAPI `/ops` route surface. M5.3 / M5.5 own the
-    execute-action / record-outcome endpoints.
+def test_m5_1a_models_did_not_register_a_new_route() -> None:
+    """Importing the M5.1a model + schema modules must not change
+    the live FastAPI `/ops` route surface beyond what later slices
+    legitimately add. After M5.4.2 the surface contains the M3.6b
+    set plus `execute-action`. The `/record-outcome` route remains
+    M5.5 territory.
     """
     from starlette.routing import Route
 
@@ -368,6 +370,8 @@ def test_no_new_route_registered_in_m5_1a() -> None:
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        "/ops/incidents/{incident_id}/execute-action",
     }
     actual = {
         route.path
@@ -375,21 +379,16 @@ def test_no_new_route_registered_in_m5_1a() -> None:
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual == expected, (
-        f"M5.1a must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
+        f"unexpected /ops route diff: {actual ^ expected}"
     )
 
-    # And no /ops route may carry an execute-action or record-outcome
-    # path fragment — those endpoints are explicitly forbidden in
-    # this slice.
+    # `/record-outcome` is still forbidden until M5.5.
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        for forbidden in ("/execute-action", "/record-outcome"):
-            assert forbidden not in route.path, (
-                f"M5.1a forbids the {forbidden!r} route; "
-                f"saw {route.path!r}."
-            )
+        assert "/record-outcome" not in route.path, (
+            f"`/record-outcome` is M5.5 territory; saw {route.path!r}."
+        )
 
 
 @pytest.mark.parametrize(

@@ -1045,44 +1045,66 @@ def test_module_does_not_import_l1_or_path_bc_or_llm_sdks(
     )
 
 
-# --- 17-18. No new route in M5.4.1 -------------------------------------
+# --- 17-18. M5.4.1 itself adds no route; M5.4.2 owns the wrapper -------
 
 
-def test_route_surface_unchanged_after_m5_4_1() -> None:
-    expected = {
-        "/ops/health",
-        "/ops/incidents",
-        "/ops/incidents/{incident_id}",
-        "/ops/incidents/{incident_id}/events",
-        "/ops/incidents/{incident_id}/status-transition",
-        "/ops/incidents/{incident_id}/human-decision",
-        "/ops/incidents/{incident_id}/audit",
-        "/ops/incidents/{incident_id}/run-recommendation",
-    }
-    actual = {
-        route.path
-        for route in app.routes
-        if isinstance(route, Route) and route.path.startswith("/ops")
-    }
-    assert actual == expected, (
-        f"M5.4.1 must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
-    )
+def test_service_and_repository_modules_define_no_router() -> None:
+    """Neither the service nor the repository module may declare an
+    `APIRouter` or use `@router`/`@app` decorators. Routes belong
+    in `backend_ops/app/api/`. Imports from `fastapi` are also
+    forbidden in the executable code (docstring mentions are fine).
+    """
+    for path in (_REPO_PATH, _SERVICE_PATH):
+        body = path.read_text(encoding="utf-8")
+        for forbidden in ("APIRouter(", "@router.", "@app."):
+            assert forbidden not in body, (
+                f"{path.name} must not declare HTTP routes; saw "
+                f"{forbidden!r}"
+            )
+        # AST-level check on imports — docstrings cannot smuggle a
+        # real `from fastapi import APIRouter`.
+        tree = ast.parse(body)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith("fastapi"), (
+                        f"{path.name} imports {alias.name!r}"
+                    )
+            elif isinstance(node, ast.ImportFrom):
+                module = node.module or ""
+                assert not module.startswith("fastapi"), (
+                    f"{path.name} imports from {module!r}"
+                )
 
 
-@pytest.mark.parametrize(
-    "fragment", ["/execute-action", "/record-outcome"]
-)
-def test_forbidden_route_fragments_are_absent(fragment: str) -> None:
+def test_execute_action_route_exists_exactly_once_and_is_post_only() -> None:
+    """The M5.4.2 route is registered exactly once on `/ops/incidents/
+    {incident_id}/execute-action` with method POST. PUT/PATCH/DELETE
+    on the same path are forbidden."""
+    matches: list[tuple[str, str]] = []
+    for route in app.routes:
+        if not isinstance(route, Route):
+            continue
+        if route.path != "/ops/incidents/{incident_id}/execute-action":
+            continue
+        for method in route.methods or set():
+            if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                matches.append((route.path, method))
+    assert matches == [
+        ("/ops/incidents/{incident_id}/execute-action", "POST")
+    ], f"unexpected execute-action registrations: {matches}"
+
+
+def test_record_outcome_route_fragment_is_still_absent() -> None:
     illegal: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
             continue
-        if fragment in route.path:
+        if "/record-outcome" in route.path:
             for method in route.methods or set():
                 illegal.append((route.path, method))
     assert not illegal, (
-        f"M5.4.1 must not register any route containing {fragment!r}; "
+        "`/record-outcome` is M5.5 territory; "
         f"saw: {illegal}"
     )
 

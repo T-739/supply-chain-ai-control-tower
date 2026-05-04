@@ -624,10 +624,13 @@ def test_simulator_module_does_not_import_session_or_repositories() -> None:
     )
 
 
-# --- 17. No new route added in M5.3 --------------------------------------
+# --- 17. M5.3 itself adds no route; surface is the M3.6b + M5.4.2 set ----
 
 
-def test_route_surface_unchanged_after_m5_3() -> None:
+def test_m5_3_did_not_introduce_a_new_route() -> None:
+    """M5.3 is a pure simulator. The live surface today is the
+    M3.6b set plus the M5.4.2 `execute-action` route; the
+    simulator module must remain importable without changing it."""
     expected = {
         "/ops/health",
         "/ops/incidents",
@@ -637,6 +640,8 @@ def test_route_surface_unchanged_after_m5_3() -> None:
         "/ops/incidents/{incident_id}/human-decision",
         "/ops/incidents/{incident_id}/audit",
         "/ops/incidents/{incident_id}/run-recommendation",
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        "/ops/incidents/{incident_id}/execute-action",
     }
     actual = {
         route.path
@@ -644,17 +649,14 @@ def test_route_surface_unchanged_after_m5_3() -> None:
         if isinstance(route, Route) and route.path.startswith("/ops")
     }
     assert actual == expected, (
-        f"M5.3 must not register any new /ops route; "
-        f"unexpected diff: {actual ^ expected}"
+        f"unexpected /ops route diff: {actual ^ expected}"
     )
 
 
-# --- 18. /execute-action and /record-outcome route fragments are absent ---
+# --- 18. /record-outcome route fragment is still absent ------------------
 
 
-@pytest.mark.parametrize(
-    "fragment", ["/execute-action", "/record-outcome"]
-)
+@pytest.mark.parametrize("fragment", ["/record-outcome"])
 def test_forbidden_route_fragments_are_absent(fragment: str) -> None:
     illegal: list[tuple[str, str]] = []
     for route in app.routes:

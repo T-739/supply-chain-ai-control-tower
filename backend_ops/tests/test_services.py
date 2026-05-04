@@ -207,6 +207,7 @@ def test_route_surface_matches_m2_8_expectation() -> None:
     - POST /ops/incidents/{incident_id}/human-decision       (M2.7 sign decision)
     - GET  /ops/incidents/{incident_id}/audit                (M2.8 audit timeline)
     - POST /ops/incidents/{incident_id}/run-recommendation   (M3.6b run recommendation)
+    - POST /ops/incidents/{incident_id}/execute-action       (M5.4.2 execute action)
 
     FastAPI's built-in `/docs`, `/redoc`, `/openapi.json`, and
     `/docs/oauth2-redirect` routes are filtered out — they are framework
@@ -238,9 +239,11 @@ def test_route_surface_matches_m2_8_expectation() -> None:
         ("/ops/incidents/{incident_id}/human-decision", "POST"),
         ("/ops/incidents/{incident_id}/audit", "GET"),
         ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        ("/ops/incidents/{incident_id}/execute-action", "POST"),
     }
     assert paths_methods == expected, (
-        "M2.8 product route surface must be exactly "
+        "Product route surface (M2.8 + M3.6b + M5.4.2) must be exactly "
         f"{sorted(expected)}; saw: {sorted(paths_methods)}"
     )
 

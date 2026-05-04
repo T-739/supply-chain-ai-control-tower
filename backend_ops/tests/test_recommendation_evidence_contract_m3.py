@@ -587,7 +587,8 @@ def test_response_does_not_expose_action_outcome_or_llm_tables(
 
 
 def test_route_surface_unchanged_after_m3_7() -> None:
-    """M3.7 must not add a route. The 9-route M3.6b surface stays."""
+    """M3.7 added no route; the surface today is the M3.6b surface
+    plus M5.4.2's `execute-action`."""
     expected = {
         ("/ops/health", "GET"),
         ("/ops/incidents", "POST"),
@@ -598,6 +599,8 @@ def test_route_surface_unchanged_after_m3_7() -> None:
         ("/ops/incidents/{incident_id}/human-decision", "POST"),
         ("/ops/incidents/{incident_id}/audit", "GET"),
         ("/ops/incidents/{incident_id}/run-recommendation", "POST"),
+        # M5.4.2 — operator-triggered execute-action endpoint.
+        ("/ops/incidents/{incident_id}/execute-action", "POST"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:
