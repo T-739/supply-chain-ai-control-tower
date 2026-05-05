@@ -20,6 +20,7 @@ import { useEffect, useState } from 'react';
 import { ActionExecutionPanel } from '@/components/ActionExecutionPanel';
 import { AuditTimeline } from '@/components/AuditTimeline';
 import { CloseIncidentPanel } from '@/components/CloseIncidentPanel';
+import { ExportBundlePanel } from '@/components/ExportBundlePanel';
 import { HumanDecisionPanel } from '@/components/HumanDecisionPanel';
 import { RecordOutcomePanel } from '@/components/RecordOutcomePanel';
 import { RunRecommendationPanel } from '@/components/RunRecommendationPanel';
@@ -135,6 +136,11 @@ function IncidentDetailLoaded({ data }: { data: IncidentDetailResponse }) {
         incidentId={incident.id}
         currentStatus={incident.status}
         onIncidentResolved={bumpAudit}
+      />
+      <ExportBundlePanel
+        incidentId={incident.id}
+        currentStatus={incident.status}
+        onBundleExported={bumpAudit}
       />
       <AuditTimeline incidentId={incident.id} refreshKey={auditRefreshKey} />
     </>

@@ -55,8 +55,8 @@ beforeEach(() => {
   mockedFetchAudit.mockResolvedValue(auditEmpty);
 });
 
-describe('IncidentDetail composition (M5.7.2 + M5.7.3 + M5.7.4)', () => {
-  it('renders all five M5 write panels alongside the existing read views', async () => {
+describe('IncidentDetail composition (M5.7.2 + M5.7.3 + M5.7.4 + M7.7a)', () => {
+  it('renders all six write/export panels alongside the existing read views', async () => {
     render(<IncidentDetail incidentId="inc_42" />);
 
     // Existing panels still mounted.
@@ -90,6 +90,21 @@ describe('IncidentDetail composition (M5.7.2 + M5.7.3 + M5.7.4)', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole('region', { name: /close incident/i }),
+    ).toBeInTheDocument();
+    // M7.7a — evidence-export panel mounted. The seeded incident
+    // is WAITING_HUMAN (non-exportable), so the submit button is
+    // intentionally absent — assert the region itself plus the
+    // explanatory copy that gates export until RESOLVED/CLOSED.
+    expect(
+      screen.getByRole('region', { name: /evidence export/i }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /export evidence bundle/i }),
+    ).toBeNull();
+    expect(
+      screen.getByText(
+        /available after the incident is RESOLVED or CLOSED/i,
+      ),
     ).toBeInTheDocument();
   });
 });

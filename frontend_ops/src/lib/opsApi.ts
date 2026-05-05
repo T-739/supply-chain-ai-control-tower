@@ -37,6 +37,7 @@ import {
   ApiErrorBodySchema,
   AuditTimelineResponseSchema,
   ExecuteActionResponseSchema,
+  ExportBundleResponseSchema,
   GenerateStockoutIncidentResponseSchema,
   HealthInfoSchema,
   HumanDecisionCreateResponseSchema,
@@ -48,6 +49,7 @@ import {
   RunRecommendationResponseSchema,
   type AuditTimelineResponse,
   type ExecuteActionResponse,
+  type ExportBundleResponse,
   type GenerateStockoutIncidentResponse,
   type HealthInfo,
   type HumanDecisionCreateRequest,
@@ -495,6 +497,50 @@ export function transitionIncidentStatus(
     buildOpsUrl(path),
     IncidentStatusTransitionResponseSchema,
     request,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/**
+ * Trigger a single-incident product evidence export (M7.3b).
+ *
+ * Wraps `POST /ops/incidents/{incident_id}/export-bundle`. The
+ * backend service composes the M7.2a snapshot collector, the
+ * M7.2b route-free writer, the M7.3a `evidence_exports`
+ * persistence, and an `evidence.exported` audit row in a
+ * single transaction; the route returns the persisted
+ * `EvidenceExportRead` plus the closed
+ * `audit_event_name = "evidence.exported"` and `audit_log_id`.
+ *
+ * No request body — the route takes only the path id and the
+ * demo identity header.
+ *
+ * Backend error mapping the UI should be ready for:
+ *   - 401 missing / unknown / inactive demo user (per ADR-005).
+ *   - 404 incident not found.
+ *   - 409 with `OpsApiError.detail = "INCIDENT_STATUS_NOT_EXPORTABLE"`
+ *     when the incident is still `OPEN` / `WAITING_HUMAN` /
+ *     `ACTION_SUBMITTED` (the M7.2a collector's exportability
+ *     guard).
+ *   - 409 with a "bundle already exists" detail string when the
+ *     deterministic bundle id has already been written (M7.2b
+ *     no-overwrite invariant).
+ *   - 422 schema-layer rejections (stray fields).
+ *
+ * The response shape never carries bundle file contents,
+ * `oracle_truth_id`, `case_id`, `evaluation_id`,
+ * `chain_of_thought`, `prompt`, or `llm_response`. The Zod
+ * schema (`.strict()`) fails parse if drift sneaks one in.
+ */
+export function exportEvidenceBundle(
+  incidentId: string,
+): Promise<ExportBundleResponse> {
+  const path = `/incidents/${encodeURIComponent(incidentId)}/export-bundle`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    ExportBundleResponseSchema,
+    undefined,
     buildDemoUserHeader(getCurrentDemoUserEmail()),
   );
 }

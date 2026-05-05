@@ -730,6 +730,83 @@ export type GenerateStockoutIncidentResponse = z.infer<
   typeof GenerateStockoutIncidentResponseSchema
 >;
 
+/* ------------------------------------------------------------- *
+ * M7.3b — single-incident evidence export schemas                *
+ *                                                               *
+ * Source of truth:                                              *
+ *   - `backend_ops/app/schemas/evidence_exports.py`             *
+ *     (`EvidenceExportRead`, `ExportBundleResponse`,            *
+ *      `EvidenceExportStatus`).                                  *
+ *   - `backend_ops/app/api/incidents.py`                        *
+ *     (POST /ops/incidents/{id}/export-bundle).                  *
+ *                                                               *
+ * Strictness: every M7.3b response on the backend is            *
+ * `extra="forbid"` — we mirror that here with `.strict()` so an *
+ * accidental `oracle_truth_id` / `case_id` / `evaluation_id` /  *
+ * `chain_of_thought` / `prompt` / `llm_response` /              *
+ * `bundle_path` typo fails parsing loudly instead of producing  *
+ * `undefined`s deep in the UI.                                  *
+ * ------------------------------------------------------------- */
+
+/**
+ * Closed `export_status` literal mirroring
+ * `EVIDENCE_EXPORT_STATUSES` on the backend. Only `SUCCEEDED`
+ * is reachable through the M7.3b route today (transactional
+ * happy path); `FAILED` is reserved for future async export
+ * variants that may persist a `FAILED` row instead of raising.
+ */
+export const EvidenceExportStatusSchema = z.enum(['SUCCEEDED', 'FAILED']);
+export type EvidenceExportStatus = z.infer<
+  typeof EvidenceExportStatusSchema
+>;
+
+/**
+ * Closed audit-event-name literal for the M7.3b export route.
+ * Mirrors `Literal["evidence.exported"]` on
+ * `ExportBundleResponse`. Drift would fail the parse instead
+ * of silently widening to `string`.
+ */
+export const ExportBundleAuditEventNameSchema = z.literal(
+  'evidence.exported',
+);
+
+/**
+ * Mirror of `EvidenceExportRead`. Field-for-field with RFC §10.4
+ * `evidence_exports`: `id`, `incident_id`, `bundle_id`,
+ * `export_status`, `bundle_path`, `created_at`. The bundle
+ * **contents** are deliberately not in this shape — the
+ * frontend never inlines bundle JSON.
+ */
+export const EvidenceExportReadSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    incident_id: z.string().min(1).max(64),
+    bundle_id: z.string().min(1).max(255),
+    export_status: EvidenceExportStatusSchema,
+    bundle_path: z.string().min(1).max(1024),
+    created_at: z.string(),
+  })
+  .strict();
+export type EvidenceExportRead = z.infer<typeof EvidenceExportReadSchema>;
+
+/**
+ * Response body for `POST /ops/incidents/{id}/export-bundle`
+ * (HTTP 201, M7.3b). Carries the persisted `evidence_exports`
+ * row plus the closed `audit_event_name = "evidence.exported"`
+ * and the id of the audit row appended in the same
+ * transaction. Deliberately omits `oracle_truth_id`,
+ * `case_id`, `evaluation_id`, `chain_of_thought`, `prompt`,
+ * `llm_response`. `.strict()` rejects them at the schema layer.
+ */
+export const ExportBundleResponseSchema = z
+  .object({
+    evidence_export: EvidenceExportReadSchema,
+    audit_event_name: ExportBundleAuditEventNameSchema,
+    audit_log_id: z.string().min(1).max(64),
+  })
+  .strict();
+export type ExportBundleResponse = z.infer<typeof ExportBundleResponseSchema>;
+
 /* ------------------------------- *
  * Error envelope (FastAPI default) *
  * ------------------------------- */
