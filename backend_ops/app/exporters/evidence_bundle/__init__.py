@@ -6,6 +6,14 @@ M7.3b route, fixture tests, the future M7.6 export-fixture
 slice) can import them from a stable path.
 """
 
+from backend_ops.app.exporters.evidence_bundle.reports import (
+    EvidenceReportConflictError,
+    EvidenceReportForbiddenContentError,
+    EvidenceReportInvalidBundleError,
+    EvidenceReportRenderError,
+    EvidenceReportRenderResult,
+    render_single_incident_evidence_reports,
+)
 from backend_ops.app.exporters.evidence_bundle.writer import (
     EXPORTER_VERSION,
     EvidenceBundleAlreadyExistsError,
@@ -26,7 +34,13 @@ __all__ = (
     "EvidenceBundleInvalidTimestampError",
     "EvidenceBundleWriteResult",
     "EvidenceBundleWriterError",
+    "EvidenceReportConflictError",
+    "EvidenceReportForbiddenContentError",
+    "EvidenceReportInvalidBundleError",
+    "EvidenceReportRenderError",
+    "EvidenceReportRenderResult",
     "generate_single_incident_evidence_bundle_id",
+    "render_single_incident_evidence_reports",
     "validate_exported_at_is_utc",
     "write_canonical_json",
     "write_single_incident_evidence_bundle",
