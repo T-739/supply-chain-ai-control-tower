@@ -174,6 +174,7 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         # M6.7 — operator-triggered stockout-incident generation
         # route. Wraps the M6.6 route-free service.
         "/ops/networks/{network_id}/stockout-incidents",
+        "/ops/networks/{network_id}/stockout-candidates",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )

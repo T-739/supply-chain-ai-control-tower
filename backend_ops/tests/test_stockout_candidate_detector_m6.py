@@ -660,6 +660,8 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -683,11 +685,11 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 def test_m6_5_does_not_change_route_surface() -> None:
     observed = _observed_business_routes()
     assert observed == _M6_4_ROUTE_SURFACE, (
-        "After M6.7 the /ops surface is 20; the M6.5 detector did "
+        "After M6.9 the /ops surface is 21; the M6.5 detector did "
         "not register a route in this slice. "
         f"diff={observed ^ _M6_4_ROUTE_SURFACE}"
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
 @pytest.mark.parametrize("forbidden_method", ["PUT", "PATCH", "DELETE"])

@@ -328,6 +328,8 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -351,12 +353,12 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 def test_ops_route_surface_has_exactly_19_entries_after_m6_4() -> None:
     observed = _observed_business_routes()
     assert observed == _M6_4_ROUTE_SURFACE, (
-        "After M6.7 the /ops surface contains exactly 20 (path, method) routes:\n  "
+        "After M6.9 the /ops surface contains exactly 21 (path, method) routes:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(_M6_4_ROUTE_SURFACE))
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
 def test_m6_4_introduces_exactly_five_child_read_routes() -> None:
@@ -380,6 +382,8 @@ def test_m6_4_introduces_exactly_five_child_read_routes() -> None:
         # M6.7 — operator-triggered stockout-incident generation
         # POST. The only write route under this prefix.
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
     }
 
 
@@ -448,6 +452,8 @@ def test_no_child_post_routes_under_networks() -> None:
     """
     allowed_post = {
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
     }
     illegal: list[tuple[str, str]] = []
     for route in app.routes:

@@ -254,6 +254,8 @@ _M6_2_ROUTE_SURFACE: set[tuple[str, str]] = {
     # M6.7 — operator-triggered stockout-incident generation
     # route. Wraps the M6.6 route-free service.
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -290,7 +292,7 @@ def test_ops_route_surface_has_exactly_14_entries_after_m6_2() -> None:
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
 def test_m6_2_introduces_exactly_three_network_routes() -> None:
@@ -319,6 +321,8 @@ def test_m6_2_introduces_exactly_three_network_routes() -> None:
         # M6.7 — operator-triggered stockout-incident generation
         # route. Wraps the M6.6 route-free service.
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
     }
 
 

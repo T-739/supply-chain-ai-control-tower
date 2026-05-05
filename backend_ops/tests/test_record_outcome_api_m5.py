@@ -863,6 +863,10 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         "/ops/networks/{network_id}/suppliers",
         "/ops/networks/{network_id}/carriers",
         "/ops/networks/{network_id}/customer-zones",
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        "/ops/networks/{network_id}/stockout-incidents",
+        "/ops/networks/{network_id}/stockout-candidates",
     }
     assert paths == expected
     method_paths = {
@@ -872,8 +876,8 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         for m in (route.methods or set())
         if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}
     }
-    assert len(method_paths) == 19, (
-        f"expected exactly 19 (path, method) /ops routes after M6.4 "
+    assert len(method_paths) == 21, (
+        f"expected exactly 21 (path, method) /ops routes after M6.7 "
         f"(M6.2 + M6.4 child read routes); "
         f"saw {len(method_paths)}: {sorted(method_paths)}"
     )

@@ -756,6 +756,8 @@ _M6_7_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -783,7 +785,7 @@ def test_route_surface_remains_exactly_20_after_m6_8() -> None:
         "and must not register a new route. Diff: "
         f"{observed ^ _M6_7_ROUTE_SURFACE}"
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
 @pytest.mark.parametrize("forbidden_method", ["PUT", "PATCH", "DELETE"])

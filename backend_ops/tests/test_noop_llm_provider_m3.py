@@ -442,6 +442,11 @@ def test_route_surface_unchanged_after_m3_10b() -> None:
         ("/ops/networks/{network_id}/suppliers", "GET"),
         ("/ops/networks/{network_id}/carriers", "GET"),
         ("/ops/networks/{network_id}/customer-zones", "GET"),
+        # M6.7 — operator-triggered stockout-incident
+        # generation route. Wraps the M6.6 route-free service.
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

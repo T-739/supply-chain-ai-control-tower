@@ -812,6 +812,8 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -835,20 +837,22 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 def test_m6_6_does_not_change_route_surface() -> None:
     observed = _observed_business_routes()
     assert observed == _M6_4_ROUTE_SURFACE, (
-        "After M6.7 the /ops surface is 20; the M6.6 service did "
+        "After M6.9 the /ops surface is 21; the M6.6 service did "
         "not register a route in this slice. "
         f"diff={observed ^ _M6_4_ROUTE_SURFACE}"
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
-def test_only_m6_7_stockout_generation_route_exists() -> None:
+def test_only_m6_7_stockout_generation_route_and_m6_9_candidates_route_exist() -> None:
     """Historical M6.6 "route-free" pin — M6.6 itself remains route-
     free (the generation service module declares no router); M6.7
     added exactly one wrapping route at
-    `POST /ops/networks/{network_id}/stockout-incidents`. No
-    `/stockout-candidates`, `/from-candidate`, or `/generate`
-    fragment may appear anywhere on `/ops`.
+    `POST /ops/networks/{network_id}/stockout-incidents`, and M6.9
+    added exactly one read-only companion at
+    `GET /ops/networks/{network_id}/stockout-candidates`. No
+    `/from-candidate` or `/generate` fragment may appear anywhere
+    on `/ops`.
     """
     paths = {
         route.path for route in app.routes if isinstance(route, Route)
@@ -864,17 +868,25 @@ def test_only_m6_7_stockout_generation_route_exists() -> None:
         "/ops/networks/{network_id}/stockout-incidents"
     }, stockout_incident_paths
 
+    # /stockout-candidates is allowed at exactly one path: the M6.9
+    # read-only candidate list route.
+    stockout_candidate_paths = {
+        p for p in paths if "/stockout-candidates" in p
+    }
+    assert stockout_candidate_paths == {
+        "/ops/networks/{network_id}/stockout-candidates"
+    }, stockout_candidate_paths
+
     # Other forbidden fragments remain entirely absent.
     forbidden_fragments = (
-        "/stockout-candidates",
         "/from-candidate",
         "/generate",
     )
     for fragment in forbidden_fragments:
         for path in paths:
             assert fragment not in path, (
-                f"M6.6 / M6.7 surface must not contain {fragment!r}; "
-                f"saw {path!r}"
+                f"M6.6 / M6.7 / M6.9 surface must not contain "
+                f"{fragment!r}; saw {path!r}"
             )
 
 

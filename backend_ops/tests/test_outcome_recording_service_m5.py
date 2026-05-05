@@ -739,6 +739,10 @@ def test_m5_5_1_service_did_not_register_a_new_route() -> None:
         "/ops/networks/{network_id}/suppliers",
         "/ops/networks/{network_id}/carriers",
         "/ops/networks/{network_id}/customer-zones",
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        "/ops/networks/{network_id}/stockout-incidents",
+        "/ops/networks/{network_id}/stockout-candidates",
     }
     actual = {
         route.path

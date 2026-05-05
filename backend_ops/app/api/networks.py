@@ -87,8 +87,13 @@ from backend_ops.app.schemas.operations import IncidentRead
 from backend_ops.app.schemas.stockout_candidates import (
     GenerateStockoutIncidentRequest,
     GenerateStockoutIncidentResponse,
+    ListStockoutCandidatesResponse,
+    StockoutCandidateRead,
 )
 from backend_ops.app.services import networks as networks_service
+from backend_ops.app.services import (
+    stockout_candidates as stockout_candidates_service,
+)
 from backend_ops.app.services import (
     stockout_generation as stockout_generation_service,
 )
@@ -284,6 +289,39 @@ def list_network_customer_zones(
     items = [CustomerZoneRead.model_validate(row) for row in rows]
     return ListCustomerZonesResponse(
         network_id=network_id, customer_zones=items, count=len(items)
+    )
+
+
+# ---------------------------------------------------------------------------
+# M6.9 — read-only stockout candidate list route.
+#
+# Wraps the M6.5 route-free detector. The route is the thinnest
+# possible adapter: it delegates parent-existence and detection to
+# `detect_stockout_candidates` and translates the dataclass result
+# into the existing `ListStockoutCandidatesResponse` schema. Per the
+# M2/M3/M5/M6.2/M6.4 read-route convention, no demo identity header
+# is required and no audit row is written.
+#
+# Errors:
+# - Unknown `network_id` → 404 (`NotFoundError` -> app handler).
+# - Empty list (no low-stock inventory) is a valid 200 response.
+# ---------------------------------------------------------------------------
+
+
+@router.get(
+    "/{network_id}/stockout-candidates",
+    response_model=ListStockoutCandidatesResponse,
+)
+def list_network_stockout_candidates(
+    network_id: str,
+    session: Session = Depends(get_db_session),
+) -> ListStockoutCandidatesResponse:
+    candidates = stockout_candidates_service.detect_stockout_candidates(
+        session, network_id
+    )
+    items = [StockoutCandidateRead.model_validate(c) for c in candidates]
+    return ListStockoutCandidatesResponse(
+        network_id=network_id, candidates=items, count=len(items)
     )
 
 

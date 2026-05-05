@@ -378,6 +378,8 @@ _M6_7_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        # M6.9 — read-only stockout candidate list route.
+        ("/ops/networks/{network_id}/stockout-candidates", "GET"),
 }
 
 
@@ -406,7 +408,7 @@ def test_ops_route_surface_has_exactly_20_entries_after_m6_7() -> None:
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 20
+    assert len(observed) == 21
 
 
 def test_m6_7_introduces_exactly_one_new_route() -> None:
@@ -425,22 +427,37 @@ def test_m6_7_introduces_exactly_one_new_route() -> None:
     ], matches
 
 
-def test_no_stockout_candidates_get_route_yet() -> None:
-    """M6.7 deliberately ships only the generation POST. No
-    `GET /ops/networks/{id}/stockout-candidates` (or similar)
-    is allowed."""
+def test_only_m6_9_stockout_candidates_get_route_exists() -> None:
+    """M6.7 ships only the generation POST. M6.9 added exactly one
+    read-only `GET /ops/networks/{id}/stockout-candidates` companion;
+    no other `/stockout-candidates`, `/from-candidate`, or
+    `/generate` fragment is allowed anywhere on `/ops`.
+    """
+    matches: list[tuple[str, str]] = []
+    for route in app.routes:
+        if not isinstance(route, Route):
+            continue
+        if route.path != "/ops/networks/{network_id}/stockout-candidates":
+            continue
+        for method in route.methods or set():
+            if method in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
+                matches.append((route.path, method))
+    assert matches == [
+        ("/ops/networks/{network_id}/stockout-candidates", "GET")
+    ], matches
+
     paths = {
         route.path for route in app.routes if isinstance(route, Route)
     }
+    # Other stockout-candidate-shaped fragments remain entirely absent.
     forbidden = (
-        "/stockout-candidates",
         "/from-candidate",
         "/generate",
     )
     for fragment in forbidden:
         for path in paths:
             assert fragment not in path, (
-                f"M6.7 must not expose {fragment!r}; saw {path!r}"
+                f"M6.7 / M6.9 must not expose {fragment!r}; saw {path!r}"
             )
 
 
