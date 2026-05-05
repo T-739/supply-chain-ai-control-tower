@@ -37,6 +37,8 @@ REV_NETWORK_TABLES = "0011_network_tables"
 # is shortened to fit Postgres' alembic_version.version_num
 # VARCHAR(32) limit.
 REV_AUDIT_LOG_SCOPE_GEN = "0012_audit_log_scope_gen"
+# M7.3a — `evidence_exports` persistence.
+REV_EVIDENCE_EXPORTS = "0013_evidence_exports"
 
 IDENTITY_TABLES = {"organizations", "roles", "users"}
 OPS_TABLES = {"incidents", "events", "audit_logs", "human_decisions"}
@@ -110,12 +112,12 @@ def _executable_section(file_name: str) -> str:
 ALEMBIC_VERSION_NUM_MAX_LENGTH = 32
 
 
-def test_alembic_heads_reports_audit_log_scope_gen_as_head() -> None:
-    # ScriptDirectory.get_heads() returns a list, not a tuple. After
-    # the M6.2.0 audit-log scope generalization migration the head
-    # is `0012_audit_log_scope_gen`.
+def test_alembic_heads_reports_evidence_exports_as_head() -> None:
+    # After M7.3a the head is `0013_evidence_exports`. The previous
+    # head (`0012_audit_log_scope_gen`) is now the immediate
+    # ancestor.
     heads = list(_script_dir().get_heads())
-    assert heads == [REV_AUDIT_LOG_SCOPE_GEN], (
+    assert heads == [REV_EVIDENCE_EXPORTS], (
         f"unexpected heads: {heads}"
     )
 
@@ -137,11 +139,12 @@ def test_every_revision_id_fits_alembic_version_num() -> None:
     )
 
 
-def test_revision_chain_is_linear_baseline_to_audit_log_scope_gen() -> None:
+def test_revision_chain_is_linear_baseline_to_evidence_exports() -> None:
     script = _script_dir()
     chain_top_down = [rev.revision for rev in script.walk_revisions()]
     # walk_revisions yields newest -> oldest by default.
     assert chain_top_down == [
+        REV_EVIDENCE_EXPORTS,
         REV_AUDIT_LOG_SCOPE_GEN,
         REV_NETWORK_TABLES,
         REV_ACTION_OUTCOMES,
@@ -171,6 +174,7 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     rev_action_outcomes = script.get_revision(REV_ACTION_OUTCOMES)
     rev_network_tables = script.get_revision(REV_NETWORK_TABLES)
     rev_audit_log_scope_gen = script.get_revision(REV_AUDIT_LOG_SCOPE_GEN)
+    rev_evidence_exports = script.get_revision(REV_EVIDENCE_EXPORTS)
 
     assert rev_baseline is not None and rev_baseline.down_revision is None
     assert rev_identity is not None and rev_identity.down_revision == REV_BASELINE
@@ -210,6 +214,10 @@ def test_each_revisions_down_revision_pointer_is_correct() -> None:
     assert (
         rev_audit_log_scope_gen is not None
         and rev_audit_log_scope_gen.down_revision == REV_NETWORK_TABLES
+    )
+    assert (
+        rev_evidence_exports is not None
+        and rev_evidence_exports.down_revision == REV_AUDIT_LOG_SCOPE_GEN
     )
 
 

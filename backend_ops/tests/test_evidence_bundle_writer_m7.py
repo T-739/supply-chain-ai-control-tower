@@ -721,23 +721,41 @@ def test_no_export_bundle_route_added() -> None:
         )
 
 
-def test_no_evidence_exports_model_or_migration_introduced() -> None:
-    backend_ops_root = Path(__file__).resolve().parent.parent
-    models_dir = backend_ops_root / "app" / "models"
-    migrations_dir = backend_ops_root / "alembic" / "versions"
-    fragment = "evidence_export"
-    for path in models_dir.rglob("*.py"):
-        if fragment in path.stem:
-            raise AssertionError(
-                f"M7.2b must not introduce an evidence-exports model: "
-                f"{path.relative_to(backend_ops_root)}"
-            )
-    for path in migrations_dir.rglob("*.py"):
-        if fragment in path.stem:
-            raise AssertionError(
-                f"M7.2b must not introduce an evidence-exports "
-                f"migration: {path.relative_to(backend_ops_root)}"
-            )
+def test_writer_module_does_not_import_evidence_exports_model() -> None:
+    """M7.3a legitimately introduces the `evidence_exports` model
+    + migration. The M7.2b route-free writer must remain
+    persistence-free — it must not import the new model or
+    its read schema, since persistence composition is M7.3b's
+    responsibility."""
+    writer_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "exporters"
+        / "evidence_bundle"
+        / "writer.py"
+    )
+    tree = ast.parse(writer_path.read_text(encoding="utf-8"))
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.startswith(
+                "backend_ops.app.models.evidence_exports"
+            ) or node.module.startswith(
+                "backend_ops.app.schemas.evidence_exports"
+            ):
+                bad.append(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith(
+                    "backend_ops.app.models.evidence_exports"
+                ) or alias.name.startswith(
+                    "backend_ops.app.schemas.evidence_exports"
+                ):
+                    bad.append(alias.name)
+    assert not bad, (
+        f"M7.2b writer must not import the M7.3a evidence_exports "
+        f"persistence layer: {bad}"
+    )
 
 
 def test_writer_does_not_import_audit_or_db_session_modules() -> None:

@@ -496,6 +496,9 @@ def test_alembic_head_unchanged_after_m3_10b() -> None:
     # only — no new route, no LLM seam impact). M6.2.0 appended
     # `0012_audit_log_scope_generalization.py` (audit-table
     # generalization only — no new route, no LLM seam impact).
+    # M7.3a appended `0013_evidence_exports.py` (evidence-export
+    # persistence foundation only — no new route, no LLM seam
+    # impact).
     assert versions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -509,6 +512,7 @@ def test_alembic_head_unchanged_after_m3_10b() -> None:
         "0010_action_outcomes.py",
         "0011_network_tables.py",
         "0012_audit_log_scope_generalization.py",
+        "0013_evidence_exports.py",
     ]
 
 

@@ -759,23 +759,40 @@ def test_no_evidence_exports_route_added() -> None:
         )
 
 
-def test_no_evidence_exports_model_or_migration_introduced() -> None:
-    backend_ops_root = Path(__file__).resolve().parent.parent
-    models_dir = backend_ops_root / "app" / "models"
-    migrations_dir = backend_ops_root / "alembic" / "versions"
-    forbidden_filename_fragment = "evidence_export"
-    for path in models_dir.rglob("*.py"):
-        if forbidden_filename_fragment in path.stem:
-            raise AssertionError(
-                f"M7.2a must not introduce an evidence-exports model "
-                f"file: {path.relative_to(backend_ops_root)}"
-            )
-    for path in migrations_dir.rglob("*.py"):
-        if forbidden_filename_fragment in path.stem:
-            raise AssertionError(
-                f"M7.2a must not introduce an evidence-exports "
-                f"migration: {path.relative_to(backend_ops_root)}"
-            )
+def test_collector_module_does_not_import_evidence_exports_model() -> None:
+    """M7.3a legitimately introduces the `evidence_exports` model
+    + migration. The M7.2a snapshot collector must remain a
+    read-only seam over the *existing* M2/M5 tables — it must
+    not import the new persistence model, since persistence
+    composition is M7.3b's responsibility."""
+    snapshot_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "services"
+        / "evidence_snapshot.py"
+    )
+    tree = ast.parse(snapshot_path.read_text(encoding="utf-8"))
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.startswith(
+                "backend_ops.app.models.evidence_exports"
+            ) or node.module.startswith(
+                "backend_ops.app.schemas.evidence_exports"
+            ):
+                bad.append(node.module)
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.name.startswith(
+                    "backend_ops.app.models.evidence_exports"
+                ) or alias.name.startswith(
+                    "backend_ops.app.schemas.evidence_exports"
+                ):
+                    bad.append(alias.name)
+    assert not bad, (
+        f"snapshot collector must not import the M7.3a evidence_exports "
+        f"persistence layer: {bad}"
+    )
 
 
 def test_collector_module_does_not_write_to_bundles_directory() -> None:

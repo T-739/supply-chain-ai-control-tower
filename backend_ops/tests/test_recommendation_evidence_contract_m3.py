@@ -683,6 +683,9 @@ def test_no_unexpected_db_table_after_m3_7() -> None:
         "inventory",
         "cost_policies",
         "sla_policies",
+        # M7.3a — evidence_exports persistence. Schema-only,
+        # no /export-bundle route is introduced.
+        "evidence_exports",
     }
     assert set(Base.metadata.tables) == expected
 

@@ -44,14 +44,17 @@ ALLOWED_TABLES = {
     "inventory",
     "cost_policies",
     "sla_policies",
+    # Evidence export persistence (M7.3a)
+    "evidence_exports",
 }
 
 # After M6.1 the configurable-twin tables are legitimately registered
-# alongside the M1–M5 tables. The remaining entry below is still
-# future-only (M7 evidence export).
-FORBIDDEN_FUTURE_TABLES = {
-    "evidence_exports",
-}
+# alongside the M1–M5 tables. After M7.3a the `evidence_exports`
+# pointer table is also legitimately registered. No further future-
+# only table is currently expected; the set below is kept as a seam
+# so a later slice can list still-future tables without changing
+# the test surface.
+FORBIDDEN_FUTURE_TABLES: set[str] = set()
 
 
 def _table(name: str) -> Table:
@@ -101,11 +104,16 @@ def test_metadata_contains_exactly_the_allowed_tables() -> None:
     )
 
 
-@pytest.mark.parametrize("forbidden", sorted(FORBIDDEN_FUTURE_TABLES))
-def test_metadata_does_not_contain_future_tables(forbidden: str) -> None:
-    assert forbidden not in Base.metadata.tables, (
-        f"Forbidden future table {forbidden!r} found on Base.metadata. "
-        "It belongs to a later milestone."
+def test_metadata_does_not_contain_future_tables() -> None:
+    """No table outside the closed `ALLOWED_TABLES` set may
+    appear on `Base.metadata`. After M7.3a the `evidence_exports`
+    table is admitted into `ALLOWED_TABLES`; the matching
+    `FORBIDDEN_FUTURE_TABLES` seam is now empty but kept so a
+    later slice can list a still-future table without changing
+    the test surface."""
+    leaked = FORBIDDEN_FUTURE_TABLES & set(Base.metadata.tables)
+    assert not leaked, (
+        f"Forbidden future tables found on Base.metadata: {leaked}."
     )
 
 

@@ -412,7 +412,9 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
     # `0011_network_tables.py` (configurable-twin schema foundation
     # only — no new route). M6.2.0 appended
     # `0012_audit_log_scope_generalization.py` (audit-table
-    # generalization only — no new route).
+    # generalization only — no new route). M7.3a appended
+    # `0013_evidence_exports.py` (evidence-export persistence
+    # foundation only — no new route).
     assert versions == [
         "0001_baseline.py",
         "0002_identity_tables.py",
@@ -426,6 +428,7 @@ def test_alembic_head_unchanged_after_m3_9b() -> None:
         "0010_action_outcomes.py",
         "0011_network_tables.py",
         "0012_audit_log_scope_generalization.py",
+        "0013_evidence_exports.py",
     ]
 
 
@@ -466,16 +469,17 @@ def test_no_new_route_after_m3_9b() -> None:
     assert actual == expected
 
 
-def test_no_export_table_after_m5_1a() -> None:
-    """M3.10a registered `llm_call_logs` as a placeholder, and M5.1a
-    legitimately registered `action_attempts` and `observed_outcomes`
-    as schema foundation. The evidence-export table remains M7
-    territory."""
+def test_evidence_exports_admitted_after_m7_3a() -> None:
+    """M3.10a registered `llm_call_logs` as a placeholder, and
+    M5.1a registered `action_attempts` and `observed_outcomes`
+    as schema foundation. M7.3a now also registers
+    `evidence_exports` as the export-pointer schema foundation;
+    the matching `POST /export-bundle` route is still deferred
+    to M7.3b."""
     from backend_ops.app import models  # noqa: F401  registers metadata
     from backend_ops.app.db.base import Base
 
-    for forbidden in ("evidence_exports",):
-        assert forbidden not in Base.metadata.tables, forbidden
+    assert "evidence_exports" in Base.metadata.tables
 
 
 def test_service_module_does_not_import_llm_provider_or_path_bc_or_l1() -> None:

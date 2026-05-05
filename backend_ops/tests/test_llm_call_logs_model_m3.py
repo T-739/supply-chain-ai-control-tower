@@ -211,11 +211,13 @@ def test_metadata_contains_llm_call_logs() -> None:
     assert "llm_call_logs" in Base.metadata.tables
 
 
-def test_metadata_does_not_contain_evidence_exports() -> None:
-    # M5.1a authorized `action_attempts` / `observed_outcomes`; the
-    # evidence-export table remains M7 territory.
-    for forbidden in ("evidence_exports",):
-        assert forbidden not in Base.metadata.tables, forbidden
+def test_metadata_authorizes_evidence_exports_after_m7_3a() -> None:
+    # M5.1a authorized `action_attempts` / `observed_outcomes`;
+    # M7.3a now legitimately registers `evidence_exports` on
+    # `Base.metadata`. The table is the persistence pointer for
+    # product evidence exports; the matching write route is
+    # M7.3b territory.
+    assert "evidence_exports" in Base.metadata.tables
 
 
 # --- Route surface: M3.10a must not register a new HTTP route -------------

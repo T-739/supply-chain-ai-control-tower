@@ -12,6 +12,7 @@ from backend_ops.app.models.action_outcomes import (
     ActionAttempt,
     ObservedOutcome,
 )
+from backend_ops.app.models.evidence_exports import EvidenceExport
 from backend_ops.app.models.identity import Organization, Role, User
 from backend_ops.app.models.operations import (
     AuditLog,
@@ -51,6 +52,7 @@ __all__ = [
     "LLMCallLog",
     "ActionAttempt",
     "ObservedOutcome",
+    "EvidenceExport",
     "SupplyNetwork",
     "Supplier",
     "Warehouse",
