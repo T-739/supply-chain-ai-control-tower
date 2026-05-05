@@ -79,7 +79,7 @@ A short analogy:
 > **Bundles** are the **review package** handed from the desk to
 > the evidence room.
 
-These four roles are deliberately separate and never collapse
+These roles are deliberately separate and never collapse
 into each other.
 
 ---
