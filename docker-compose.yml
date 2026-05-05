@@ -98,6 +98,18 @@ services:
       OPS_API_ENV: local
       # Service name `postgres` resolves on the default compose network.
       OPS_DATABASE_URL: postgresql+psycopg://control_tower:control_tower@postgres:5432/control_tower
+    # M8.0 — align the Operations API export root with the host
+    # `./bundles/` directory that the B5 `backend` service mounts
+    # read-only. The container WORKDIR is `/app` and the default
+    # `OPERATIONS_EVIDENCE_EXPORT_ROOT=bundles` resolves to
+    # `/app/bundles`, so this single bind mount is enough to make
+    # M7 product evidence bundles produced via Compose visible to
+    # the B5 Evidence Console without copy-out steps. The M7.2b
+    # writer refuses to overwrite existing bundle directories, so
+    # the pre-existing showcase bundles under `./bundles/` are not
+    # mutated by this mount. B5's mount remains read-only.
+    volumes:
+      - ./bundles:/app/bundles
     ports:
       - "8002:8002"
     depends_on:
