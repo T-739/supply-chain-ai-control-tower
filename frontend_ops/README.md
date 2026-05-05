@@ -173,9 +173,26 @@ server inside the container proxies browser `/ops/*` traffic to
 that compose service name on the default compose network — no CORS
 middleware is required on `operations_api`.
 
+The same value is also set as a build-time `ENV` in
+`frontend_ops/Dockerfile` **before** `RUN npm run build`. This is
+load-bearing: in production (`next start`), the Next.js rewrite
+destination is read from `.next/routes-manifest.json` which is
+frozen at `next build` time — a runtime env override on the same
+variable does not change it. Setting the value at build time bakes
+`http://operations_api:8002` into the manifest so the Operator
+Console reaches `operations_api` over the Compose network instead
+of trying `localhost:8002` (which inside the `operator_console`
+container is the `operator_console` itself and connection-refuses).
+Local non-Docker dev (`npm run dev`) is unaffected — it falls
+back to `http://localhost:8002` when the env var is unset.
+
 Compose wiring **does not change product boundaries**: `frontend_ops`
 still talks only to `backend_ops`, the B5 stack still talks only to
 `backend`, and `audit_logs` is still append-only at the DB layer.
+
+For a fresh-checkout walkthrough that includes explicit Postgres
+bring-up, migrations, seed, and the gated live-route smoke test,
+see [`docs/product/M6_1_DEMO_READINESS_RUNBOOK.md`](../docs/product/M6_1_DEMO_READINESS_RUNBOOK.md).
 
 ## Configuring the Operations API base URL
 

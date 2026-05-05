@@ -12,10 +12,21 @@
 #   - frontend_ops/    → Operator Console (this image), port 3100,
 #                        write-enabled, talks to backend_ops/ on 8002.
 #
-# `OPERATIONS_API_BASE_URL` is read by next.config.js at server
-# start, not at build time, so we do NOT bake a value in. The
-# runtime stage sets a sensible default; compose overrides it to
-# the `operations_api` service URL.
+# `OPERATIONS_API_BASE_URL` controls the Next.js rewrite that
+# proxies browser `/ops/*` requests to the Operations API. In
+# production (`next start`) the rewrite destination is read from
+# `.next/routes-manifest.json` which is FROZEN at `next build`
+# time — a runtime env override does not change it. We therefore
+# set the value BEFORE the build stage so the manifest bakes
+# `http://operations_api:8002`, the Docker Compose service DNS
+# name. The same value is also exposed at runtime in the runtime
+# stage so server-side `getOperationsApiBaseUrl()` callers
+# (`src/lib/opsApiConfig.ts`) resolve to the same host.
+#
+# Local non-Docker dev (`npm run dev` / `npm start` against a
+# locally-running Operations API on port 8002) is unaffected:
+# `next.config.js` falls back to `http://localhost:8002` when the
+# env var is unset.
 
 # ---------- build stage ----------
 FROM node:20-slim AS build
@@ -29,8 +40,12 @@ RUN npm ci --no-audit --no-fund
 # Copy the rest of the frontend_ops source.
 COPY frontend_ops/ ./
 
-# next.config.js reads `OPERATIONS_API_BASE_URL` at server start,
-# not at build time.
+# Bake the Compose service URL into routes-manifest.json so the
+# production rewrite proxy targets `http://operations_api:8002`
+# (the inter-container DNS), not `http://localhost:8002` (which
+# inside the operator_console container is the operator_console
+# itself and cannot reach backend_ops).
+ENV OPERATIONS_API_BASE_URL=http://operations_api:8002
 RUN npm run build
 
 # ---------- runtime stage ----------
