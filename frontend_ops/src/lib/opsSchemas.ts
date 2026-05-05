@@ -611,6 +611,125 @@ export type IncidentStatusTransitionResponse = z.infer<
   typeof IncidentStatusTransitionResponseSchema
 >;
 
+/* ------------------------------------------------------------- *
+ * M6.5 / M6.7 / M6.9 — stockout candidate + generation schemas   *
+ *                                                               *
+ * Source of truth:                                              *
+ *   - `backend_ops/app/schemas/stockout_candidates.py`          *
+ *     (`StockoutCandidateRead`, `ListStockoutCandidatesResponse`,*
+ *      `GenerateStockoutIncidentRequest`,                       *
+ *      `GenerateStockoutIncidentResponse`).                     *
+ *   - `docs/product/M6_5_STOCKOUT_CANDIDATE_DETECTOR_CONTRACT.md`*
+ *   - `docs/product/M6_7_STOCKOUT_INCIDENT_GENERATION_ROUTE_CONTRACT.md` *
+ *   - `docs/product/M6_9_STOCKOUT_CANDIDATE_READ_ROUTE_CONTRACT.md`*
+ *                                                               *
+ * Strictness: every M6 stockout-candidate response on the       *
+ * backend is `extra="forbid"`; the request shape is            *
+ * `extra="forbid"` too. We mirror that here with `.strict()` so *
+ * an accidental `oracle_truth_id` / `case_id` / `evaluation_id` *
+ * / `llm_response` / `chain_of_thought` / `prompt` key fails    *
+ * parsing loudly.                                               *
+ * ------------------------------------------------------------- */
+
+/**
+ * Closed Literal mirrors of the backend M6.5 detector vocabulary
+ * (`backend_ops/app/services/stockout_candidates.py` +
+ * `backend_ops/app/schemas/stockout_candidates.py`). A backend
+ * drift would fail the response parse instead of widening to
+ * `string`.
+ */
+export const StockoutCandidateSeverityHintSchema = z.enum(['HIGH', 'MEDIUM']);
+export type StockoutCandidateSeverityHint = z.infer<
+  typeof StockoutCandidateSeverityHintSchema
+>;
+
+export const StockoutCandidateReasonCodeSchema = z.literal(
+  'INVENTORY_BELOW_REORDER_POINT',
+);
+export type StockoutCandidateReasonCode = z.infer<
+  typeof StockoutCandidateReasonCodeSchema
+>;
+
+/**
+ * Mirror of `StockoutCandidateRead`. Numeric non-negativity is
+ * locked at the DB CHECK + Pydantic level on the backend; we
+ * re-enforce `>= 0` so the UI never receives a negative value
+ * from a stale or buggy response.
+ */
+export const StockoutCandidateSchema = z
+  .object({
+    candidate_id: z.string().min(1).max(255),
+    network_id: z.string().min(1).max(64),
+    warehouse_id: z.string().min(1).max(64),
+    sku: z.string().min(1).max(64),
+    quantity_on_hand: z.number().nonnegative(),
+    reorder_point: z.number().nonnegative(),
+    safety_stock: z.number().nonnegative().nullable().optional(),
+    shortage_units: z.number().nonnegative(),
+    severity_hint: StockoutCandidateSeverityHintSchema,
+    reason_code: StockoutCandidateReasonCodeSchema,
+  })
+  .strict();
+export type StockoutCandidate = z.infer<typeof StockoutCandidateSchema>;
+
+/** Mirror of `ListStockoutCandidatesResponse` (M6.9). */
+export const ListStockoutCandidatesResponseSchema = z
+  .object({
+    network_id: z.string().min(1).max(64),
+    candidates: z.array(StockoutCandidateSchema),
+    count: z.number().int().nonnegative(),
+  })
+  .strict();
+export type ListStockoutCandidatesResponse = z.infer<
+  typeof ListStockoutCandidatesResponseSchema
+>;
+
+/**
+ * Closed audit-event-name literal for the M6.7 generation route.
+ * Drift on the backend would fail the parse instead of producing
+ * a "looks fine" response to the UI.
+ */
+export const GeneratedStockoutIncidentAuditEventNameSchema = z.literal(
+  'incident.generated_from_stockout_candidate',
+);
+
+/**
+ * Request body for `POST /ops/networks/{network_id}/stockout-incidents`
+ * (M6.7). Backend is `extra="forbid"`; the only accepted field is
+ * `candidate_id`. The path's `network_id` is the source of truth and
+ * cannot be supplied in the body.
+ */
+export const GenerateStockoutIncidentRequestSchema = z
+  .object({
+    candidate_id: z.string().min(1).max(255),
+  })
+  .strict();
+export type GenerateStockoutIncidentRequest = z.infer<
+  typeof GenerateStockoutIncidentRequestSchema
+>;
+
+/**
+ * Response body for `POST /ops/networks/{network_id}/stockout-incidents`
+ * (HTTP 201, M6.7). Mirrors `GenerateStockoutIncidentResponse`.
+ *
+ * Deliberately omits `oracle_truth_id`, `case_id`, `evaluation_id`,
+ * `llm_call_log_id`, `chain_of_thought`, `prompt`, `llm_response`.
+ * `.strict()` rejects them at the schema layer.
+ */
+export const GenerateStockoutIncidentResponseSchema = z
+  .object({
+    network_id: z.string().min(1).max(64),
+    incident: IncidentReadSchema,
+    event_id: z.string().min(1).max(64),
+    candidate_id: z.string().min(1).max(255),
+    audit_log_id: z.string().min(1).max(64),
+    audit_event_name: GeneratedStockoutIncidentAuditEventNameSchema,
+  })
+  .strict();
+export type GenerateStockoutIncidentResponse = z.infer<
+  typeof GenerateStockoutIncidentResponseSchema
+>;
+
 /* ------------------------------- *
  * Error envelope (FastAPI default) *
  * ------------------------------- */

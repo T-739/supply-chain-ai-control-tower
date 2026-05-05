@@ -13,6 +13,7 @@
  */
 
 import { IncidentQueue } from '@/components/IncidentQueue';
+import { StockoutCandidatePanel } from '@/components/StockoutCandidatePanel';
 
 type Placeholder = {
   title: string;
@@ -56,6 +57,8 @@ export default function OperatorConsoleHome() {
   return (
     <div className="ops-home">
       <IncidentQueue />
+
+      <StockoutCandidatePanel />
 
       <section
         className="ops-home__placeholders"

@@ -37,15 +37,18 @@ import {
   ApiErrorBodySchema,
   AuditTimelineResponseSchema,
   ExecuteActionResponseSchema,
+  GenerateStockoutIncidentResponseSchema,
   HealthInfoSchema,
   HumanDecisionCreateResponseSchema,
   IncidentDetailResponseSchema,
   IncidentListResponseSchema,
   IncidentStatusTransitionResponseSchema,
+  ListStockoutCandidatesResponseSchema,
   RecordOutcomeResponseSchema,
   RunRecommendationResponseSchema,
   type AuditTimelineResponse,
   type ExecuteActionResponse,
+  type GenerateStockoutIncidentResponse,
   type HealthInfo,
   type HumanDecisionCreateRequest,
   type HumanDecisionCreateResponse,
@@ -54,6 +57,7 @@ import {
   type IncidentListResponse,
   type IncidentStatusTransitionRequest,
   type IncidentStatusTransitionResponse,
+  type ListStockoutCandidatesResponse,
   type RecordOutcomeRequest,
   type RecordOutcomeResponse,
   type RunRecommendationResponse,
@@ -491,6 +495,78 @@ export function transitionIncidentStatus(
     buildOpsUrl(path),
     IncidentStatusTransitionResponseSchema,
     request,
+    buildDemoUserHeader(getCurrentDemoUserEmail()),
+  );
+}
+
+/* ------------------------------------------------------------- *
+ * M6.9 / M6.7 — stockout candidate read + incident generation    *
+ * ------------------------------------------------------------- */
+
+/**
+ * List stockout candidates for one supply network (M6.9).
+ *
+ * Backend route is read-only and **does not require demo
+ * identity** per the M2 / M3 / M5 / M6.2 / M6.4 read-route
+ * convention — this helper deliberately does not attach
+ * `X-Demo-User-Email`. An unknown network surfaces as a 404
+ * `OpsApiError`; an empty list (no low-stock inventory) is a
+ * valid 200 with `count=0`.
+ */
+export function fetchStockoutCandidates(
+  networkId: string,
+  init?: RequestInit,
+): Promise<ListStockoutCandidatesResponse> {
+  const path = `/networks/${encodeURIComponent(networkId)}/stockout-candidates`;
+  return fetchAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    ListStockoutCandidatesResponseSchema,
+    init,
+  );
+}
+
+/**
+ * Generate one stockout incident from one M6.5 candidate (M6.7).
+ *
+ * Backend writes one `incidents` row + one `events` row + one
+ * incident-scoped `audit_logs` row in the request transaction,
+ * then returns 201 with the generated incident plus the closed
+ * `audit_event_name = "incident.generated_from_stockout_candidate"`.
+ *
+ * Demo identity is attached at request time via
+ * `getCurrentDemoUserEmail()` (NOT React state) so the header
+ * always matches the current localStorage selection.
+ *
+ * Backend error mapping the UI should be ready for:
+ *   - 401 missing / unknown / inactive demo user (per ADR-005).
+ *   - 404 unknown `network_id`.
+ *   - 409 with `OpsApiError.detail = "STOCKOUT_CANDIDATE_NOT_FOUND"`
+ *     when the candidate is unknown / not low-stock.
+ *   - 409 with `OpsApiError.detail =
+ *     "STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT"` when an
+ *     incident is already active for this candidate
+ *     (`OPEN` / `WAITING_HUMAN` / `ACTION_SUBMITTED`). The UI
+ *     should render this as an operator-readable duplicate
+ *     message, not a network failure.
+ *   - 422 schema-layer rejections (stray fields on the request).
+ *
+ * The route writes nothing else: no recommendation, no policy
+ * decision, no human decision, no action attempt, no observed
+ * outcome. The supervised lifecycle (M3.6b → M5.4.2 → M5.5.2 →
+ * M2.6 RESOLVED) is driven by the existing Incident Detail
+ * workspace after the operator opens the generated incident.
+ */
+export function generateStockoutIncident(
+  networkId: string,
+  candidateId: string,
+): Promise<GenerateStockoutIncidentResponse> {
+  const path = `/networks/${encodeURIComponent(networkId)}/stockout-incidents`;
+  return postAndParse(
+    `/ops${path}`,
+    buildOpsUrl(path),
+    GenerateStockoutIncidentResponseSchema,
+    { candidate_id: candidateId },
     buildDemoUserHeader(getCurrentDemoUserEmail()),
   );
 }
