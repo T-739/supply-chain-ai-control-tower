@@ -51,7 +51,20 @@ class BundleSourceRef(BaseModel):
 class BundleMetadata(BaseModel):
     """Shallow metadata.json contents.
 
-    Exactly the shape written by ``tools/bundler/bundler.build_metadata``.
+    Carries the B5 1.0 fields written by
+    ``tools/bundler/bundler.build_metadata`` plus the eight known
+    M7 product-export additive fields described in
+    ``docs/product/PRODUCT_EVIDENCE_EXPORT_CONTRACT.md`` and
+    decided in ``docs/product/M7_5_B5_COMPATIBILITY_DECISION.md``.
+
+    The model deliberately stays ``extra="forbid"`` so genuinely
+    unknown future keys still surface as a contract mismatch.
+    The M7 additive fields below are declared as ``Optional`` so
+    pre-M7 showcase metadata (which omits them) continues to
+    validate unchanged. B5 reads these fields verbatim and does
+    not interpret product semantics — it never opens
+    ``incidents/{id}/*.json``, never recomputes evidence, and
+    never becomes a product runtime.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -66,6 +79,16 @@ class BundleMetadata(BaseModel):
     source: BundleSourceRef
     produced_by: str
     warnings: list[str] = Field(default_factory=list)
+
+    # --- M7 product-export additive fields (read-through only) ---
+    bundle_kind: Optional[str] = None
+    incident_ids: Optional[list[str]] = None
+    operation_export_version: Optional[str] = None
+    created_at: Optional[str] = None
+    created_from: Optional[dict[str, Any]] = None
+    organization_id: Optional[str] = None
+    network_id: Optional[str] = None
+    b5_compatibility: Optional[dict[str, Any]] = None
 
 
 class SessionSummary(BaseModel):
