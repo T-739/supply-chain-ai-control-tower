@@ -126,3 +126,51 @@ class GeneratedStockoutIncidentRead(BaseModel):
     audit_event_name: GeneratedStockoutIncidentAuditEventName = (
         "incident.generated_from_stockout_candidate"
     )
+
+
+# --- M6.7 — operator-triggered generation route -----------------------------
+#
+# Pydantic v2 request body for
+# `POST /ops/networks/{network_id}/stockout-incidents`. The route
+# wraps the existing M6.6 service; this schema rejects any field
+# the operator must not be allowed to control.
+
+
+class GenerateStockoutIncidentRequest(BaseModel):
+    """Body for `POST /ops/networks/{network_id}/stockout-incidents`.
+
+    Closed-input rules:
+
+    - `candidate_id` non-empty, length-bounded (matches the M6.5
+      `stockout_candidate_<network>_<warehouse>_<sku>` shape).
+    - `extra="forbid"` rejects every other key with 422 — including
+      `incident_id`, `event_id`, `audit_log_id`, `organization_id`,
+      `network_id` (the path parameter is the source of truth),
+      and any L1 / LLM key (`oracle_truth_id`, `case_id`,
+      `evaluation_id`, `llm_response`, `chain_of_thought`,
+      `prompt`).
+    """
+
+    model_config = ConfigDict(extra="forbid")
+
+    candidate_id: str = Field(min_length=1, max_length=255)
+
+
+class GenerateStockoutIncidentResponse(BaseModel):
+    """201 response for `POST /ops/networks/{network_id}/stockout-incidents`.
+
+    Shape mirrors `GeneratedStockoutIncidentRead` plus a redundant
+    `network_id` so a callsite can check that the path param round-
+    trips into the response without inspecting `incident.network_id`.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    network_id: str = Field(min_length=1, max_length=64)
+    incident: IncidentRead
+    event_id: str = Field(min_length=1, max_length=64)
+    candidate_id: str = Field(min_length=1, max_length=255)
+    audit_log_id: str = Field(min_length=1, max_length=64)
+    audit_event_name: GeneratedStockoutIncidentAuditEventName = (
+        "incident.generated_from_stockout_candidate"
+    )

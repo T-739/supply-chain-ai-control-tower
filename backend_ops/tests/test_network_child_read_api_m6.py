@@ -327,6 +327,7 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/suppliers", "GET"),
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
+    ("/ops/networks/{network_id}/stockout-incidents", "POST"),
 }
 
 
@@ -350,33 +351,44 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 def test_ops_route_surface_has_exactly_19_entries_after_m6_4() -> None:
     observed = _observed_business_routes()
     assert observed == _M6_4_ROUTE_SURFACE, (
-        "M6.4 must produce exactly 19 (path, method) /ops routes:\n  "
+        "After M6.7 the /ops surface contains exactly 20 (path, method) routes:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(_M6_4_ROUTE_SURFACE))
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 19
+    assert len(observed) == 20
 
 
 def test_m6_4_introduces_exactly_five_child_read_routes() -> None:
+    """Historical M6.4 pin — kept and extended to admit the M6.7
+    `POST /ops/networks/{network_id}/stockout-incidents` write route
+    that wraps the M6.6 generation service. M6.4 itself remains the
+    only slice that introduced GET child reads under the network.
+    """
     observed = _observed_business_routes()
     child_routes = {
         (path, method) for (path, method) in observed
         if path.startswith("/ops/networks/{network_id}/")
     }
     assert child_routes == {
+        # M6.4 — read-only child resource lists.
         ("/ops/networks/{network_id}/warehouses", "GET"),
         ("/ops/networks/{network_id}/inventory", "GET"),
         ("/ops/networks/{network_id}/suppliers", "GET"),
         ("/ops/networks/{network_id}/carriers", "GET"),
         ("/ops/networks/{network_id}/customer-zones", "GET"),
+        # M6.7 — operator-triggered stockout-incident generation
+        # POST. The only write route under this prefix.
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
     }
 
 
-def test_m6_4_does_not_introduce_post_or_write_methods_under_networks() -> None:
-    """The five new routes are GET-only. There must be no POST /
-    PUT / PATCH / DELETE under `/ops/networks/{network_id}/...`.
+def test_m6_4_post_under_networks_is_only_the_m6_7_generation_route() -> None:
+    """M6.4's read-only invariant evolved into "the only POST under
+    `/ops/networks/{network_id}/...` is the M6.7 generation route".
+    PUT / PATCH / DELETE remain forbidden everywhere on the prefix.
     """
+    posts: list[tuple[str, str]] = []
     illegal: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
@@ -384,8 +396,13 @@ def test_m6_4_does_not_introduce_post_or_write_methods_under_networks() -> None:
         if not route.path.startswith("/ops/networks/{network_id}/"):
             continue
         for method in route.methods or set():
-            if method in {"POST", "PUT", "PATCH", "DELETE"}:
+            if method == "POST":
+                posts.append((route.path, method))
+            if method in {"PUT", "PATCH", "DELETE"}:
                 illegal.append((route.path, method))
+    assert posts == [
+        ("/ops/networks/{network_id}/stockout-incidents", "POST")
+    ], posts
     assert not illegal, illegal
 
 
@@ -424,9 +441,14 @@ def test_no_cost_or_sla_policy_routes_exist_yet() -> None:
 
 
 def test_no_child_post_routes_under_networks() -> None:
-    """M6.4 is read-only; no `POST /ops/networks/{network_id}/<child>`
-    is allowed.
+    """M6.4 is read-only; the only POST under
+    `/ops/networks/{network_id}/...` is the M6.7 stockout-incident
+    generation route. Every other path under this prefix must be
+    GET-only.
     """
+    allowed_post = {
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+    }
     illegal: list[tuple[str, str]] = []
     for route in app.routes:
         if not isinstance(route, Route):
@@ -434,7 +456,9 @@ def test_no_child_post_routes_under_networks() -> None:
         if not route.path.startswith("/ops/networks/{network_id}/"):
             continue
         if "POST" in (route.methods or set()):
-            illegal.append((route.path, "POST"))
+            entry = (route.path, "POST")
+            if entry not in allowed_post:
+                illegal.append(entry)
     assert not illegal, illegal
 
 

@@ -20,6 +20,14 @@ M6.4 — read-only child-resource lists, scoped under a network:
 - `GET /ops/networks/{network_id}/carriers`
 - `GET /ops/networks/{network_id}/customer-zones`
 
+M6.7 — operator-triggered stockout-incident generation, scoped
+under a network:
+- `POST /ops/networks/{network_id}/stockout-incidents` — generate
+  one stockout incident from one M6.5 candidate. Requires
+  `X-Demo-User-Email`; writes one `incidents` row + one `events`
+  row + one incident-scoped `audit_logs` row. Wraps the M6.6
+  service.
+
 Out of scope:
 
 - No PUT / PATCH / DELETE.
@@ -75,7 +83,15 @@ from backend_ops.app.schemas.network import (
     SupplyNetworkRead,
     WarehouseRead,
 )
+from backend_ops.app.schemas.operations import IncidentRead
+from backend_ops.app.schemas.stockout_candidates import (
+    GenerateStockoutIncidentRequest,
+    GenerateStockoutIncidentResponse,
+)
 from backend_ops.app.services import networks as networks_service
+from backend_ops.app.services import (
+    stockout_generation as stockout_generation_service,
+)
 from backend_ops.app.services.networks import (
     REASON_NETWORK_NAME_ALREADY_EXISTS,
 )
@@ -268,4 +284,65 @@ def list_network_customer_zones(
     items = [CustomerZoneRead.model_validate(row) for row in rows]
     return ListCustomerZonesResponse(
         network_id=network_id, customer_zones=items, count=len(items)
+    )
+
+
+# ---------------------------------------------------------------------------
+# M6.7 — operator-triggered stockout-incident generation route.
+#
+# Wraps the existing M6.6 route-free service. The route is the
+# thinnest possible adapter:
+# - resolves the demo user via the existing dependency (ADR-005);
+# - delegates parent-existence / candidate-validation / duplicate
+#   guard / write to `generate_stockout_incident_from_candidate`;
+# - never calls `commit` / `rollback` (the FastAPI DB dependency
+#   owns the transaction);
+# - returns 201 with `GenerateStockoutIncidentResponse` on success.
+#
+# Errors:
+# - Missing / unknown / inactive demo user → 401 from
+#   `resolve_demo_user`.
+# - Unknown `network_id` → 404 (`NotFoundError` -> app handler).
+# - Unknown `candidate_id` → 409 with closed reason
+#   `STOCKOUT_CANDIDATE_NOT_FOUND` (the M6.6 service raises
+#   `ConflictError` and the app handler maps it to 409).
+# - Duplicate active candidate → 409 with closed reason
+#   `STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT`.
+# - Schema validation (blank / too-long / stray-key request body)
+#   → 422 from Pydantic before the request reaches the service.
+# ---------------------------------------------------------------------------
+
+
+@router.post(
+    "/{network_id}/stockout-incidents",
+    response_model=GenerateStockoutIncidentResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def generate_stockout_incident(
+    network_id: str,
+    request: GenerateStockoutIncidentRequest,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+) -> GenerateStockoutIncidentResponse:
+    """Generate one stockout incident from one M6.5 candidate.
+
+    Per the M6.7 contract (`docs/product/M6_7_STOCKOUT_INCIDENT_GENERATION_ROUTE_CONTRACT.md`)
+    this is the thinnest possible HTTP wrapper around the M6.6
+    route-free `generate_stockout_incident_from_candidate` service.
+    Demo identity (`X-Demo-User-Email`) attributes the audit row;
+    the path's `network_id` is the source of truth — clients
+    cannot supply a `network_id` field in the request body.
+    """
+    result = stockout_generation_service.generate_stockout_incident_from_candidate(
+        session,
+        network_id=network_id,
+        candidate_id=request.candidate_id,
+        actor_user=user,
+    )
+    return GenerateStockoutIncidentResponse(
+        network_id=network_id,
+        incident=IncidentRead.model_validate(result.incident),
+        event_id=result.event.id,
+        candidate_id=result.candidate.candidate_id,
+        audit_log_id=result.audit_log.id,
     )

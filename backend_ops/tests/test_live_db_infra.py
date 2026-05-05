@@ -665,6 +665,120 @@ def test_live_m6_6_generation_blocks_duplicate_active_candidate(
 
 
 # ---------------------------------------------------------------------------
+# M6.7 — operator-triggered stockout-incident generation route.
+# ---------------------------------------------------------------------------
+#
+# The route exposes the M6.6 service over HTTP at
+# `POST /ops/networks/{network_id}/stockout-incidents`. The live
+# tests below drive the route through `TestClient` against real
+# Postgres, then re-assert that the M2.10 / M6.2.0 audit
+# append-only triggers continue to apply to the new audit row.
+
+
+def test_live_m6_7_route_drives_generation_against_real_postgres(
+    freshly_seeded_db: str,
+) -> None:
+    from fastapi.testclient import TestClient
+    from sqlalchemy.exc import DBAPIError
+
+    from backend_ops.app.api.dependencies import DEMO_USER_HEADER_NAME
+    from backend_ops.app.db import dependencies as db_dependencies
+    from backend_ops.app.main import app
+    from backend_ops.app.services.stockout_candidates import (
+        detect_stockout_candidates,
+    )
+
+    url = os.environ[OPS_DATABASE_URL_ENV]
+
+    # Drop any cached engine so the FastAPI dependency picks up
+    # the current `OPS_DATABASE_URL`.
+    db_dependencies.reset_engine()
+
+    with session_scope(url) as session:
+        candidate = detect_stockout_candidates(
+            session, "net_demo_stockout"
+        )[0]
+
+    pre_incidents = _table_count("incidents")
+    pre_events = _table_count("events")
+    pre_audits = _table_count("audit_logs")
+
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post(
+            "/ops/networks/net_demo_stockout/stockout-incidents",
+            headers={DEMO_USER_HEADER_NAME: "ops_manager@example.com"},
+            json={"candidate_id": candidate.candidate_id},
+        )
+
+    assert response.status_code == 201, response.text
+    body = response.json()
+    new_incident_id = body["incident"]["id"]
+    new_event_id = body["event_id"]
+    new_audit_log_id = body["audit_log_id"]
+
+    assert _table_count("incidents") == pre_incidents + 1
+    assert _table_count("events") == pre_events + 1
+    assert _table_count("audit_logs") == pre_audits + 1
+
+    # Audit row landed with the closed M6.7 / M6.6 shape.
+    with session_scope(url) as session:
+        audit_row = session.execute(
+            text(
+                "SELECT incident_id, entity_type, entity_id, "
+                "actor_type, actor_id, event_name "
+                "FROM audit_logs WHERE id = :id"
+            ),
+            {"id": new_audit_log_id},
+        ).one()
+    assert audit_row[0] == new_incident_id
+    assert audit_row[1] == "INCIDENT"
+    assert audit_row[2] == new_incident_id
+    assert audit_row[3] == "USER"
+    assert audit_row[4] == "user_ops_manager"
+    assert (
+        audit_row[5] == "incident.generated_from_stockout_candidate"
+    )
+
+    # The M2.10 append-only trigger still applies to the new row.
+    raised: Exception | None = None
+    try:
+        with session_scope(url) as session:
+            session.execute(
+                text(
+                    "UPDATE audit_logs SET event_name = 'tampered' "
+                    "WHERE id = :id"
+                ),
+                {"id": new_audit_log_id},
+            )
+    except DBAPIError as exc:
+        raised = exc
+    assert raised is not None
+    assert "audit_logs is append-only" in str(raised)
+
+    # Second call against the same active candidate must 409 with
+    # the closed reason and no row-count drift.
+    pre_incidents = _table_count("incidents")
+    pre_events = _table_count("events")
+    pre_audits = _table_count("audit_logs")
+    with TestClient(app, raise_server_exceptions=False) as client:
+        dup = client.post(
+            "/ops/networks/net_demo_stockout/stockout-incidents",
+            headers={DEMO_USER_HEADER_NAME: "ops_manager@example.com"},
+            json={"candidate_id": candidate.candidate_id},
+        )
+    assert dup.status_code == 409, dup.text
+    assert (
+        dup.json()["detail"]
+        == "STOCKOUT_CANDIDATE_ALREADY_HAS_ACTIVE_INCIDENT"
+    )
+    assert _table_count("incidents") == pre_incidents
+    assert _table_count("events") == pre_events
+    assert _table_count("audit_logs") == pre_audits
+
+    db_dependencies.reset_engine()
+
+
+# ---------------------------------------------------------------------------
 # Audit invariant: every incident has at least one event + audit row
 # (already covered by unit tests in test_seed_data.py — repeat against
 # the live DB to catch any seed_database / merge ordering regression).

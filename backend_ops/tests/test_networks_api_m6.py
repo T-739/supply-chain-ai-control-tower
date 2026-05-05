@@ -251,6 +251,9 @@ _M6_2_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/suppliers", "GET"),
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
+    # M6.7 — operator-triggered stockout-incident generation
+    # route. Wraps the M6.6 route-free service.
+    ("/ops/networks/{network_id}/stockout-incidents", "POST"),
 }
 
 
@@ -287,15 +290,15 @@ def test_ops_route_surface_has_exactly_14_entries_after_m6_2() -> None:
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 19
+    assert len(observed) == 20
 
 
 def test_m6_2_introduces_exactly_three_network_routes() -> None:
     """M6.2 introduced exactly three top-level network routes; M6.4
-    adds five more under the same `/ops/networks/...` prefix. This
-    assertion locks the union of the M6.2 + M6.4 supply-network
-    surface so a future slice that adds a stray network route fails
-    here with one diagnostic.
+    added five GET child-list routes; M6.7 added one POST
+    stockout-incident generation route. This assertion locks the
+    full union of the supply-network surface so a future slice that
+    adds a stray network route fails here with one diagnostic.
     """
     observed = _observed_business_routes()
     network_routes = {
@@ -313,6 +316,9 @@ def test_m6_2_introduces_exactly_three_network_routes() -> None:
         ("/ops/networks/{network_id}/suppliers", "GET"),
         ("/ops/networks/{network_id}/carriers", "GET"),
         ("/ops/networks/{network_id}/customer-zones", "GET"),
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
     }
 
 

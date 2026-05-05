@@ -88,6 +88,9 @@ def test_only_expected_write_routes_registered() -> None:
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
         # M6.2 — top-level supply-network CRUD foundation.
         ("/ops/networks", "POST"),
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
     }
     assert observed == expected, (
         "backend_ops write surface must be exactly "

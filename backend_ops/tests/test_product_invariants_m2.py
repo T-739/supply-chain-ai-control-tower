@@ -153,6 +153,9 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/suppliers", "GET"),
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
+    # M6.7 — operator-triggered stockout-incident
+    # generation route. Wraps the M6.6 route-free service.
+    ("/ops/networks/{network_id}/stockout-incidents", "POST"),
 }
 
 _FRAMEWORK_PATHS = {

@@ -811,6 +811,7 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/suppliers", "GET"),
     ("/ops/networks/{network_id}/carriers", "GET"),
     ("/ops/networks/{network_id}/customer-zones", "GET"),
+    ("/ops/networks/{network_id}/stockout-incidents", "POST"),
 }
 
 
@@ -834,20 +835,37 @@ def _observed_business_routes() -> set[tuple[str, str]]:
 def test_m6_6_does_not_change_route_surface() -> None:
     observed = _observed_business_routes()
     assert observed == _M6_4_ROUTE_SURFACE, (
-        "M6.6 must not change the /ops route surface (still 19). "
+        "After M6.7 the /ops surface is 20; the M6.6 service did "
+        "not register a route in this slice. "
         f"diff={observed ^ _M6_4_ROUTE_SURFACE}"
     )
-    assert len(observed) == 19
+    assert len(observed) == 20
 
 
-def test_no_stockout_generation_route_exists() -> None:
-    """No dedicated stockout-generation route may exist yet —
-    M6.6 is route-free."""
+def test_only_m6_7_stockout_generation_route_exists() -> None:
+    """Historical M6.6 "route-free" pin — M6.6 itself remains route-
+    free (the generation service module declares no router); M6.7
+    added exactly one wrapping route at
+    `POST /ops/networks/{network_id}/stockout-incidents`. No
+    `/stockout-candidates`, `/from-candidate`, or `/generate`
+    fragment may appear anywhere on `/ops`.
+    """
     paths = {
         route.path for route in app.routes if isinstance(route, Route)
     }
+
+    # /stockout-incidents is allowed at exactly one path: the M6.7
+    # generation route. No other /stockout-incidents path may
+    # exist.
+    stockout_incident_paths = {
+        p for p in paths if "/stockout-incidents" in p
+    }
+    assert stockout_incident_paths == {
+        "/ops/networks/{network_id}/stockout-incidents"
+    }, stockout_incident_paths
+
+    # Other forbidden fragments remain entirely absent.
     forbidden_fragments = (
-        "/stockout-incidents",
         "/stockout-candidates",
         "/from-candidate",
         "/generate",
@@ -855,8 +873,8 @@ def test_no_stockout_generation_route_exists() -> None:
     for fragment in forbidden_fragments:
         for path in paths:
             assert fragment not in path, (
-                f"M6.6 must remain route-free; saw {path!r} containing "
-                f"forbidden fragment {fragment!r}"
+                f"M6.6 / M6.7 surface must not contain {fragment!r}; "
+                f"saw {path!r}"
             )
 
 

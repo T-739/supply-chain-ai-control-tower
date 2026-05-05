@@ -171,6 +171,9 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         "/ops/networks/{network_id}/suppliers",
         "/ops/networks/{network_id}/carriers",
         "/ops/networks/{network_id}/customer-zones",
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        "/ops/networks/{network_id}/stockout-incidents",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )
@@ -212,6 +215,9 @@ def test_only_expected_write_methods_on_app() -> None:
         ("/ops/incidents/{incident_id}/record-outcome", "POST"),
         # M6.2 — top-level supply-network CRUD foundation.
         ("/ops/networks", "POST"),
+        # M6.7 — operator-triggered stockout-incident generation
+        # route. Wraps the M6.6 route-free service.
+        ("/ops/networks/{network_id}/stockout-incidents", "POST"),
     }, (
         f"unexpected POST surface: {sorted(observed_writes)}"
     )
