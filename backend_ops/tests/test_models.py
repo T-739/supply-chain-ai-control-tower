@@ -35,13 +35,7 @@ ALLOWED_TABLES = {
     # Action / outcome schema foundation (M5.1a)
     "action_attempts",
     "observed_outcomes",
-}
-
-# After M5.1a `action_attempts` and `observed_outcomes` are
-# legitimately registered. The remaining entries below are still
-# future-only.
-FORBIDDEN_FUTURE_TABLES = {
-    "evidence_exports",
+    # Configurable-twin schema foundation (M6.1)
     "supply_networks",
     "suppliers",
     "warehouses",
@@ -50,6 +44,13 @@ FORBIDDEN_FUTURE_TABLES = {
     "inventory",
     "cost_policies",
     "sla_policies",
+}
+
+# After M6.1 the configurable-twin tables are legitimately registered
+# alongside the M1–M5 tables. The remaining entry below is still
+# future-only (M7 evidence export).
+FORBIDDEN_FUTURE_TABLES = {
+    "evidence_exports",
 }
 
 

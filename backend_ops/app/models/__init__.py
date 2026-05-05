@@ -20,6 +20,16 @@ from backend_ops.app.models.operations import (
     Incident,
 )
 from backend_ops.app.models.llm_call_logs import LLMCallLog
+from backend_ops.app.models.network import (
+    Carrier,
+    CostPolicy,
+    CustomerZone,
+    Inventory,
+    SlaPolicy,
+    Supplier,
+    SupplyNetwork,
+    Warehouse,
+)
 from backend_ops.app.models.prompt_versions import PromptVersion
 from backend_ops.app.models.recommendations import (
     PolicyDecision,
@@ -41,4 +51,12 @@ __all__ = [
     "LLMCallLog",
     "ActionAttempt",
     "ObservedOutcome",
+    "SupplyNetwork",
+    "Supplier",
+    "Warehouse",
+    "Carrier",
+    "CustomerZone",
+    "Inventory",
+    "CostPolicy",
+    "SlaPolicy",
 ]
