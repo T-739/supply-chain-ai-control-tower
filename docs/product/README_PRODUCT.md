@@ -82,7 +82,11 @@ bundle.
    row.
 3. **Generate a stockout incident** from that candidate.
 4. **Run the recommendation.** The policy gate routes it to
-   `AUTO_EXECUTE`, `HUMAN_REQUIRED`, or `BLOCKED`.
+   `AUTO_EXECUTE`, `HUMAN_REQUIRED`, or `BLOCKED`. The supervised
+   product story runs through `AUTO_EXECUTE` or `HUMAN_REQUIRED`;
+   `BLOCKED` is an implementation-level route/state for cases
+   where execution is not reachable and is not exercised by the
+   main demo.
 5. If routing is `HUMAN_REQUIRED`, switch to the approver
    identity and **sign a human decision** (approve / override /
    reject / request more info).
@@ -175,8 +179,9 @@ consolidated end-user `LOCAL_RUNBOOK.md` will land in M8.5.
 
 ## 7. Evidence and audit model
 
-The system carries five distinct kinds of "truth" that are
-deliberately not collapsed into each other (see RFC §6 and
+The system carries distinct truth, decision, audit, and
+evidence records that are deliberately not collapsed into each
+other (see RFC §6 and
 [PRODUCTIZATION_BOUNDARY.md](PRODUCTIZATION_BOUNDARY.md) §2.5,
 §2.7):
 
@@ -260,12 +265,17 @@ Existing docs:
 
 Planned M8 docs (not yet created):
 
-- `SYSTEM_DESIGN.md` (M8.3) — consolidated system design with
-  architecture diagrams.
+- `PRODUCT_EXPLAINER.md` (M8.1b) — multi-audience product
+  explainer companion to this README.
+- `SYSTEM_DESIGN.md` (M8.2) — consolidated engineering system
+  design.
+- Architecture diagrams (M8.3) — visual map of the local
+  stack.
 - `DEMO_SCRIPT.md` (M8.4) — narrated demo script for
   reviewers.
 - `LOCAL_RUNBOOK.md` (M8.5) — consolidated end-user local
   runbook.
+- Screenshots (M8.6) — portfolio evidence captures.
 - `SAFE_CLAIMS.md` (M8.7) — the canonical allowed / disallowed
   claims sheet.
 
