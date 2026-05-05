@@ -91,6 +91,7 @@ def test_only_expected_write_routes_registered() -> None:
         # M6.7 — operator-triggered stockout-incident generation
         # route. Wraps the M6.6 route-free service.
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     }
     assert observed == expected, (
         "backend_ops write surface must be exactly "

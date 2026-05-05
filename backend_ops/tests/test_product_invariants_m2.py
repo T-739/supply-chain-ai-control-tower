@@ -138,6 +138,12 @@ EXPECTED_ROUTE_SURFACE: set[tuple[str, str]] = {
     # M5.5.1 service; writes one `observed_outcomes` row + one
     # `audit_logs` row per call.
     ("/ops/incidents/{incident_id}/record-outcome", "POST"),
+    # M7.3b — operator-triggered single-incident evidence export
+    # endpoint. Composes the M7.2a snapshot collector + the M7.2b
+    # route-free bundle writer + the M7.3a `evidence_exports`
+    # persistence row + one `audit_logs` row
+    # (`event_name="evidence.exported"`) per call.
+    ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     # M6.2 — top-level supply-network CRUD foundation. Creates one
     # `supply_networks` row plus one entity-scoped audit row
     # (`event_name="network.created"`, `entity_type="SUPPLY_NETWORK"`,

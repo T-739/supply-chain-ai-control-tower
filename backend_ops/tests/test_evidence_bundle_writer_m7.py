@@ -707,18 +707,38 @@ def test_writer_runs_defensive_scan_on_arbitrary_snapshot(
 # --- 8. No future surface introduced -------------------------------------
 
 
-def test_no_export_bundle_route_added() -> None:
-    forbidden = (
-        "/ops/incidents/{incident_id}/export-bundle",
-        "/ops/evidence-exports",
+def test_writer_module_does_not_register_export_route() -> None:
+    """M7.3b registered `POST /ops/incidents/{incident_id}/export-bundle`
+    in the incidents API router. The M7.2b writer module must
+    remain a route-free filesystem seam — it must not itself
+    register a FastAPI route."""
+    writer_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "exporters"
+        / "evidence_bundle"
+        / "writer.py"
     )
-    paths = {
+    src = writer_path.read_text(encoding="utf-8")
+    forbidden_fragments = (
+        "@router.post",
+        "@router.get",
+        "@router.put",
+        "@router.patch",
+        "@router.delete",
+        "APIRouter(",
+    )
+    for fragment in forbidden_fragments:
+        assert fragment not in src, (
+            f"M7.2b writer must not register a FastAPI route; saw "
+            f"{fragment!r}"
+        )
+    # The aggregate `/ops/evidence-exports` collection route is
+    # still out of scope.
+    observed_paths = {
         route.path for route in app.routes if isinstance(route, Route)
     }
-    for path in forbidden:
-        assert path not in paths, (
-            f"M7.2b must not register {path}; saw it on the live app"
-        )
+    assert "/ops/evidence-exports" not in observed_paths
 
 
 def test_writer_module_does_not_import_evidence_exports_model() -> None:

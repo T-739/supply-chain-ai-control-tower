@@ -251,14 +251,39 @@ def test_read_schema_is_frozen() -> None:
 # --- 6. Route surface unchanged ------------------------------------------
 
 
-def test_no_export_bundle_route_added_by_m7_3a() -> None:
-    forbidden = (
-        "/ops/incidents/{incident_id}/export-bundle",
-        "/ops/evidence-exports",
-    )
+def test_export_bundle_route_added_by_m7_3b() -> None:
+    """M7.3a is persistence-only — the route was added by M7.3b
+    on top of this slice's `evidence_exports` model. After M7.3b
+    the per-incident `POST /export-bundle` route exists; the
+    aggregate `/ops/evidence-exports` collection route is still
+    out of scope."""
     paths = {r.path for r in app.routes if isinstance(r, Route)}
-    for path in forbidden:
-        assert path not in paths
+    assert "/ops/incidents/{incident_id}/export-bundle" in paths
+    assert "/ops/evidence-exports" not in paths
+
+
+def test_evidence_exports_model_module_does_not_register_route() -> None:
+    """M7.3a's model module is persistence-only. The route lives
+    in the incidents API router (M7.3b); the model file must
+    not itself register a FastAPI route."""
+    import ast
+    from pathlib import Path
+
+    model_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "models"
+        / "evidence_exports.py"
+    )
+    tree = ast.parse(model_path.read_text(encoding="utf-8"))
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module:
+            if node.module.startswith("fastapi"):
+                bad.append(node.module)
+            if node.module.startswith("backend_ops.app.api"):
+                bad.append(node.module)
+    assert not bad, f"model file must not import API layer: {bad}"
 
 
 def test_no_put_patch_delete_under_ops_after_m7_3a() -> None:

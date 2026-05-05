@@ -814,6 +814,7 @@ _M6_4_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
 }
 
 
@@ -841,7 +842,7 @@ def test_m6_6_does_not_change_route_surface() -> None:
         "not register a route in this slice. "
         f"diff={observed ^ _M6_4_ROUTE_SURFACE}"
     )
-    assert len(observed) == 21
+    assert len(observed) == 22
 
 
 def test_only_m6_7_stockout_generation_route_and_m6_9_candidates_route_exist() -> None:

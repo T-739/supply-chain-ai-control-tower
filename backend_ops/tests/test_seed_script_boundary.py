@@ -175,6 +175,11 @@ def test_only_expected_business_routes_after_seed_module_imports() -> None:
         # route. Wraps the M6.6 route-free service.
         "/ops/networks/{network_id}/stockout-incidents",
         "/ops/networks/{network_id}/stockout-candidates",
+        # M7.3b — operator-triggered single-incident evidence
+        # export endpoint. Composes the M7.2a snapshot collector,
+        # M7.2b route-free bundle writer, and M7.3a `evidence_exports`
+        # persistence row.
+        "/ops/incidents/{incident_id}/export-bundle",
     }, (
         f"unexpected business routes registered: {business_paths}"
     )
@@ -219,6 +224,7 @@ def test_only_expected_write_methods_on_app() -> None:
         # M6.7 — operator-triggered stockout-incident generation
         # route. Wraps the M6.6 route-free service.
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     }, (
         f"unexpected POST surface: {sorted(observed_writes)}"
     )

@@ -380,6 +380,7 @@ _M6_7_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
 }
 
 
@@ -408,7 +409,7 @@ def test_ops_route_surface_has_exactly_20_entries_after_m6_7() -> None:
         + "\nObserved:\n  "
         + "\n  ".join(f"{m} {p}" for p, m in sorted(observed))
     )
-    assert len(observed) == 21
+    assert len(observed) == 22
 
 
 def test_m6_7_introduces_exactly_one_new_route() -> None:

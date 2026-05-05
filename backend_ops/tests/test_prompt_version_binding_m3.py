@@ -461,6 +461,7 @@ def test_no_new_route_after_m3_9b() -> None:
         # route. Wraps the M6.6 route-free service.
         "/ops/networks/{network_id}/stockout-incidents",
         "/ops/networks/{network_id}/stockout-candidates",
+        "/ops/incidents/{incident_id}/export-bundle",
     }
     actual = {
         route.path for route in app.routes

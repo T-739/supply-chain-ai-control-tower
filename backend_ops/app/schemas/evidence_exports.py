@@ -49,3 +49,27 @@ class EvidenceExportRead(BaseModel):
     export_status: EvidenceExportStatus
     bundle_path: str = Field(min_length=1, max_length=1024)
     created_at: datetime
+
+
+class ExportBundleResponse(BaseModel):
+    """Response body for
+    `POST /ops/incidents/{incident_id}/export-bundle` (M7.3b).
+
+    Shape:
+
+    - `evidence_export` — the persisted `evidence_exports`
+      row.
+    - `audit_event_name` — closed literal `"evidence.exported"`.
+    - `audit_log_id` — id of the matching `audit_logs` row.
+
+    Deliberately omits any bundle file contents, any
+    `oracle_truth_id`, `case_id`, `evaluation_id`,
+    `chain_of_thought`, `prompt`, or `llm_response` field.
+    `extra="forbid"` rejects stray keys at the schema layer.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    evidence_export: EvidenceExportRead
+    audit_event_name: Literal["evidence.exported"]
+    audit_log_id: str = Field(min_length=1, max_length=64)

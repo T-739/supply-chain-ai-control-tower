@@ -826,7 +826,7 @@ def test_action_attempt_remains_unchanged(
 # --- 22. Route surface -------------------------------------------
 
 
-def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
+def test_ops_route_surface_has_exactly_twelve_routes_after_m5_5_2() -> None:
     """M5.5.2 historical pin — kept and extended to admit the M6.2
     supply-network routes so the surface invariant remains a single
     source of truth.
@@ -867,6 +867,7 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         # route. Wraps the M6.6 route-free service.
         "/ops/networks/{network_id}/stockout-incidents",
         "/ops/networks/{network_id}/stockout-candidates",
+        "/ops/incidents/{incident_id}/export-bundle",
     }
     assert paths == expected
     method_paths = {
@@ -876,9 +877,10 @@ def test_ops_route_surface_has_exactly_eleven_routes_after_m5_5_2() -> None:
         for m in (route.methods or set())
         if m in {"GET", "POST", "PUT", "PATCH", "DELETE"}
     }
-    assert len(method_paths) == 21, (
-        f"expected exactly 21 (path, method) /ops routes after M6.7 "
-        f"(M6.2 + M6.4 child read routes); "
+    assert len(method_paths) == 22, (
+        f"expected exactly 22 (path, method) /ops routes after M7.3b "
+        f"(M6.2 + M6.4 child read routes + M6.7 stockout-incidents + "
+        f"M6.9 stockout-candidates + M7.3b export-bundle); "
         f"saw {len(method_paths)}: {sorted(method_paths)}"
     )
 

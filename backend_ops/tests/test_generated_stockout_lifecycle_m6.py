@@ -17,7 +17,7 @@ chain genuinely composes the real services.
 
 Acceptance pinned by this file (see prompt §I-J):
 
-- `/ops` route surface remains exactly 20 path-method entries —
+- `/ops` route surface remains exactly 22 path-method entries —
   no M6.8 route added.
 - The M6.7 route's duplicate-active guard remains intact when
   the first generated incident is still in an active status.
@@ -758,6 +758,7 @@ _M6_7_ROUTE_SURFACE: set[tuple[str, str]] = {
     ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
 }
 
 
@@ -785,7 +786,7 @@ def test_route_surface_remains_exactly_20_after_m6_8() -> None:
         "and must not register a new route. Diff: "
         f"{observed ^ _M6_7_ROUTE_SURFACE}"
     )
-    assert len(observed) == 21
+    assert len(observed) == 22
 
 
 @pytest.mark.parametrize("forbidden_method", ["PUT", "PATCH", "DELETE"])

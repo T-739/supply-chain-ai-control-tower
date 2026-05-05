@@ -727,6 +727,7 @@ def test_ops_route_surface_after_m3_6b_is_exact() -> None:
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

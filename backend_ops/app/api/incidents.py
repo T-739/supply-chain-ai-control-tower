@@ -34,14 +34,25 @@ wired to demo identity in a later slice.
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from pathlib import Path
+
 from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend_ops.app.api.dependencies import resolve_demo_user
+from backend_ops.app.api.dependencies import (
+    get_evidence_export_root,
+    resolve_demo_user,
+)
 from backend_ops.app.core import ids
 from backend_ops.app.core.exceptions import ConflictError
 from backend_ops.app.db.dependencies import get_db_session
+from backend_ops.app.exporters.evidence_bundle import (
+    EvidenceBundleAlreadyExistsError,
+    EvidenceBundleInvalidIdError,
+    EvidenceBundleInvalidTimestampError,
+)
 from backend_ops.app.models.identity import User
 from backend_ops.app.schemas.action_outcomes import (
     ActionAttemptRead,
@@ -51,6 +62,10 @@ from backend_ops.app.schemas.action_outcomes import (
     RecordOutcomeRequest,
     RecordOutcomeResponse,
     SimulationRead,
+)
+from backend_ops.app.schemas.evidence_exports import (
+    EvidenceExportRead,
+    ExportBundleResponse,
 )
 from backend_ops.app.schemas.operations import (
     AuditLogRead,
@@ -82,8 +97,18 @@ from backend_ops.app.services import human_decisions as human_decisions_service
 from backend_ops.app.services import incidents as incidents_service
 from backend_ops.app.services import outcome_recording as outcome_recording_service
 from backend_ops.app.services import recommendations as recommendations_service
+from backend_ops.app.services import (
+    evidence_export_service as evidence_export_service,
+)
 from backend_ops.app.services.action_execution import (
     ACTION_EXECUTION_ATTEMPTED_AUDIT_NAME,
+)
+from backend_ops.app.services.evidence_export_service import (
+    EVIDENCE_EXPORTED_AUDIT_NAME,
+)
+from backend_ops.app.services.evidence_snapshot import (
+    EvidenceSnapshotForbiddenContentError,
+    EvidenceSnapshotNotExportableError,
 )
 from backend_ops.app.services.outcome_recording import (
     OUTCOME_OBSERVED_RECORDED_AUDIT_NAME,
@@ -496,6 +521,112 @@ def record_outcome(
         ),
         audit_event_name=OUTCOME_OBSERVED_RECORDED_AUDIT_NAME,
         audit_log_id=result.audit_log.id,
+    )
+
+
+@router.post(
+    "/{incident_id}/export-bundle",
+    response_model=ExportBundleResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def export_incident_bundle(
+    incident_id: str,
+    user: User = Depends(resolve_demo_user),
+    session: Session = Depends(get_db_session),
+    export_root: Path = Depends(get_evidence_export_root),
+) -> ExportBundleResponse:
+    """Export one completed incident as a product evidence bundle
+    (M7.3b).
+
+    Composes the M7.2a snapshot collector, the M7.2b route-free
+    bundle writer, and the M7.3a `evidence_exports` persistence
+    table. On success the route persists exactly one
+    `evidence_exports` row (`export_status="SUCCEEDED"`), one
+    `audit_logs` row (`event_name="evidence.exported"`), and a
+    new bundle directory at `<export_root>/<bundle_id>/`. The
+    audit row is appended *before* the second snapshot is
+    re-collected, so the exported bundle's `audit_log.json`
+    reflects the export event.
+
+    Demo identity is resolved from the `X-Demo-User-Email`
+    header (ADR-005); missing / unknown / inactive users get
+    401. The audit row records `actor_type="USER"` and
+    `actor_id=user.id`. Per the M7.3b contract this first
+    endpoint slice writes only `SUCCEEDED` rows; failure paths
+    propagate without writing a `FAILED` row.
+
+    Errors:
+    - Missing incident → 404 (`NotFoundError` handler).
+    - Non-exportable status (`OPEN` / `WAITING_HUMAN` /
+      `ACTION_SUBMITTED`) → 409 via the local
+      `EvidenceSnapshotNotExportableError` translation.
+    - Forbidden content in the snapshot (chain-of-thought,
+      L1 reference, secret) → 409 via the local
+      `EvidenceSnapshotForbiddenContentError` translation.
+    - Bundle id collision on disk
+      (`<export_root>/<bundle_id>/` already exists) → 409 via
+      the local `EvidenceBundleAlreadyExistsError` translation.
+    - Invalid bundle id from the deterministic helper → 409.
+    - Naive / non-UTC `exported_at` → 409 (defensive — the
+      route always passes a timezone-aware UTC datetime, but
+      this fence catches any future regression).
+    - DB-level uniqueness collision on
+      `evidence_exports.bundle_id` → defensive 409 via local
+      `IntegrityError` translation. Practically unreachable
+      because the bundle id is deterministic and the
+      no-overwrite check above runs first.
+
+    Per `PRODUCTIZATION_BOUNDARY.md` §2.1 / §2.5 / §2.7 / §2.8:
+    B5 stays GET-only (this route only writes through
+    `backend_ops/`); Postgres ≠ bundle (the bundle is a
+    derived evidence package, not a replacement); ObservedOutcome
+    is not auto-promoted into OracleTruth; `audit_logs`
+    remains append-only.
+    """
+    evidence_export_id = ids.generate_evidence_export_id()
+    audit_log_id = ids.generate_audit_log_id()
+    exported_at = datetime.now(timezone.utc)
+
+    try:
+        result = evidence_export_service.export_single_incident_bundle(
+            session,
+            incident_id=incident_id,
+            actor_user_id=user.id,
+            export_root=export_root,
+            exported_at=exported_at,
+            evidence_export_id=evidence_export_id,
+            audit_log_id=audit_log_id,
+        )
+    except EvidenceSnapshotNotExportableError as exc:
+        raise ConflictError(str(exc)) from exc
+    except EvidenceSnapshotForbiddenContentError as exc:
+        raise ConflictError(
+            f"evidence export rejected: {exc}"
+        ) from exc
+    except EvidenceBundleAlreadyExistsError as exc:
+        raise ConflictError(
+            f"evidence export rejected: {exc}"
+        ) from exc
+    except EvidenceBundleInvalidIdError as exc:  # pragma: no cover
+        raise ConflictError(
+            f"evidence export rejected: {exc}"
+        ) from exc
+    except EvidenceBundleInvalidTimestampError as exc:  # pragma: no cover
+        raise ConflictError(
+            f"evidence export rejected: {exc}"
+        ) from exc
+    except IntegrityError as exc:  # pragma: no cover - defensive
+        raise ConflictError(
+            "evidence_exports row could not be persisted because a "
+            "uniqueness constraint was violated"
+        ) from exc
+
+    return ExportBundleResponse(
+        evidence_export=EvidenceExportRead.model_validate(
+            result.evidence_export
+        ),
+        audit_event_name=EVIDENCE_EXPORTED_AUDIT_NAME,
+        audit_log_id=result.audit_log_id,
     )
 
 

@@ -556,6 +556,7 @@ def test_ops_route_surface_unchanged_after_m4_prep() -> None:
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     }
     actual: set[tuple[str, str]] = set()
     for route in app.routes:

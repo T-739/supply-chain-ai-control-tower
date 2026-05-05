@@ -745,18 +745,39 @@ def test_nested_forbidden_key_in_action_response_is_rejected() -> None:
 # --- 8. No future surface introduced -------------------------------------
 
 
-def test_no_evidence_exports_route_added() -> None:
-    forbidden_paths = (
-        "/ops/incidents/{incident_id}/export-bundle",
-        "/ops/evidence-exports",
+def test_collector_does_not_register_evidence_exports_route() -> None:
+    """M7.3b registered `POST /ops/incidents/{incident_id}/export-bundle`
+    by composing the M7.2a snapshot collector + the M7.2b writer +
+    the M7.3a persistence row + an audit-row append. The M7.2a
+    collector module must remain a route-free read seam — it must
+    not itself register a FastAPI route."""
+    snapshot_path = (
+        Path(__file__).resolve().parent.parent
+        / "app"
+        / "services"
+        / "evidence_snapshot.py"
     )
+    src = snapshot_path.read_text(encoding="utf-8")
+    forbidden_fragments = (
+        "@router.post",
+        "@router.get",
+        "@router.put",
+        "@router.patch",
+        "@router.delete",
+        "APIRouter(",
+    )
+    for fragment in forbidden_fragments:
+        assert fragment not in src, (
+            f"snapshot collector must not register a FastAPI route; "
+            f"saw {fragment!r}"
+        )
+    # The aggregate `/ops/evidence-exports` collection route is
+    # still out of scope — only the per-incident export route is
+    # added in M7.3b.
     observed_paths = {
         route.path for route in app.routes if isinstance(route, Route)
     }
-    for path in forbidden_paths:
-        assert path not in observed_paths, (
-            f"M7.2a must not register {path}; saw it on the live app"
-        )
+    assert "/ops/evidence-exports" not in observed_paths
 
 
 def test_collector_module_does_not_import_evidence_exports_model() -> None:

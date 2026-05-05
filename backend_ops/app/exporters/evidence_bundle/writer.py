@@ -314,6 +314,28 @@ def _generate_bundle_id(
     return f"{_BUNDLE_ID_PREFIX}{incident_id}_{_stable_suffix(snapshot)}"
 
 
+def generate_single_incident_evidence_bundle_id(
+    snapshot: SingleIncidentEvidenceSnapshot,
+) -> str:
+    """Public helper — same deterministic bundle id the writer
+    would generate, computed without any filesystem write.
+
+    The future M7.3b route uses this to determine a safe
+    bundle id and intended bundle path *before* it appends the
+    `evidence.exported` audit row, so the audit row's
+    `after_json` carries the same `bundle_id` that ends up on
+    disk and on the persisted `evidence_exports` row.
+
+    Wraps the existing private `_generate_bundle_id` plus the
+    private `_validate_bundle_id` check so callers see the
+    same `EvidenceBundleInvalidIdError` shape as the writer's
+    no-overwrite path.
+    """
+    bundle_id = _generate_bundle_id(snapshot)
+    _validate_bundle_id(bundle_id)
+    return bundle_id
+
+
 # --- Per-record serialization helpers -----------------------------------
 
 
@@ -514,6 +536,7 @@ __all__ = (
     "EvidenceBundleInvalidTimestampError",
     "EvidenceBundleWriteResult",
     "EvidenceBundleWriterError",
+    "generate_single_incident_evidence_bundle_id",
     "validate_exported_at_is_utc",
     "write_canonical_json",
     "write_single_incident_evidence_bundle",

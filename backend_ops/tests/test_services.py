@@ -261,6 +261,7 @@ def test_route_surface_matches_m2_8_expectation() -> None:
         ("/ops/networks/{network_id}/stockout-incidents", "POST"),
         # M6.9 — read-only stockout candidate list route.
         ("/ops/networks/{network_id}/stockout-candidates", "GET"),
+        ("/ops/incidents/{incident_id}/export-bundle", "POST"),
     }
     assert paths_methods == expected, (
         "Product route surface (M2.8 + M3.6b + M5.4.2 + M5.5.2 + M6.2) "

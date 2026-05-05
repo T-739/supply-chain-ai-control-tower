@@ -28,6 +28,8 @@ RECOMMENDATION_ID_PREFIX = "rec"
 POLICY_DECISION_ID_PREFIX = "pdec"
 # M6.2 — top-level configurable-twin supply network id prefix.
 SUPPLY_NETWORK_ID_PREFIX = "net"
+# M7.3a — `evidence_exports.id` prefix.
+EVIDENCE_EXPORT_ID_PREFIX = "evx"
 
 
 def generate_id(prefix: str) -> str:
@@ -62,3 +64,7 @@ def generate_policy_decision_id() -> str:
 
 def generate_supply_network_id() -> str:
     return generate_id(SUPPLY_NETWORK_ID_PREFIX)
+
+
+def generate_evidence_export_id() -> str:
+    return generate_id(EVIDENCE_EXPORT_ID_PREFIX)
