@@ -104,6 +104,22 @@ services:
       postgres:
         condition: service_healthy
     restart: unless-stopped
+    # M6.1 — readiness probe for the Operations API. Mirrors the B5
+    # backend's stdlib-only healthcheck so the image does not need
+    # curl/wget. The check passes only when GET /ops/health returns
+    # HTTP 200; this is what `operator_console.depends_on` now waits
+    # for so the UI never boots against an Operations API that is
+    # still starting up.
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "python -c 'import urllib.request as u, sys; sys.exit(0 if u.urlopen(\"http://127.0.0.1:8002/ops/health\").status == 200 else 1)'",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
 
   # --- M4.10 additive: Operator Console (Path P / write-enabled UI) ----
   #
@@ -130,7 +146,8 @@ services:
     ports:
       - "3100:3100"
     depends_on:
-      - operations_api
+      operations_api:
+        condition: service_healthy
     restart: unless-stopped
 
 volumes:
