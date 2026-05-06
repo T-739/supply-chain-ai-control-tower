@@ -391,8 +391,8 @@ flowchart LR
   DESIGN["SYSTEM_DESIGN.md<br/>landed (M8.2)"]
   ARCH["ARCHITECTURE_DIAGRAMS.md<br/>this slice (M8.3)"]
   RUN["M7_8_DEMO_RUNBOOK.md<br/>landed (M7.8)"]
-  DEMO["DEMO_SCRIPT.md<br/>planned (M8.5)"]:::planned
-  LRUN["LOCAL_RUNBOOK.md<br/>planned (M8.4)"]:::planned
+  DEMO["DEMO_SCRIPT.md<br/>planned (M8.4)"]:::planned
+  LRUN["LOCAL_RUNBOOK.md<br/>planned (M8.5)"]:::planned
   SHOTS["screenshots/<br/>planned (M8.6)"]:::planned
   SAFE["SAFE_CLAIMS.md<br/>planned (M8.7)"]:::planned
 
@@ -422,12 +422,13 @@ different audiences:
 - `M7_8_DEMO_RUNBOOK.md` — the current operator
   walkthrough, kept authoritative for the technical demo
   flow.
-- **Planned (M8.4 – M8.7)** — `LOCAL_RUNBOOK.md`
-  (consumer-friendly local runbook), `DEMO_SCRIPT.md`
-  (5–10 minute presenter script), `screenshots/` (image
-  assets exported from a real local run), and
-  `SAFE_CLAIMS.md` (what the demo is and is not). These
-  are **not** delivered by this slice.
+- **Planned (M8.4 – M8.7)** — `DEMO_SCRIPT.md` (5–10
+  minute presenter script, planned **M8.4**),
+  `LOCAL_RUNBOOK.md` (consumer-friendly local runbook,
+  planned **M8.5**), `screenshots/` (image assets
+  exported from a real local run, planned **M8.6**), and
+  `SAFE_CLAIMS.md` (what the demo is and is not, planned
+  **M8.7**). These are **not** delivered by this slice.
 
 ---
 
