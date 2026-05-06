@@ -232,10 +232,10 @@ Verb posture:
 
 The full route listing is reproduced in
 [`M0_M7_PRODUCTIZATION_CLOSEOUT_AUDIT.md`](M0_M7_PRODUCTIZATION_CLOSEOUT_AUDIT.md)
-§5 (note: that document's summary line says "GET 13, POST 9";
-the listing immediately above it and live enumeration both
-match GET 12 / POST 10 — this design doc uses the verified
-inventory).
+§5; the verified inventory (GET 12 / POST 10) is used
+consistently here and in that document. (An earlier typo
+in the closeout audit's summary line was corrected by
+the M8.8a doc-drift correction patch.)
 
 ---
 
@@ -275,7 +275,7 @@ non-overwriting row.
 | 3 | **Incident event** | Operator-driven or service-driven during the lifecycle. | Append `events` for the incident. | Append-only. | Past events; the history is immutable. |
 | 4 | **Recommendation** | M3 rules-first kernel inside `backend_ops/`. | Write `recommendations` row (the GovernanceTruth anchor) + `audit_logs` (`recommendation.run`). | Captures GovernanceTruth at decision time. | A prior recommendation; re-runs are new rows. |
 | 5 | **Policy decision** | M3 policy gate inside `backend_ops/`, in the same request as step 4. | Write `policy_decisions` row carrying the route. | Audit covered by `recommendation.run`. | The recommendation it refers to. |
-| 6 | **Human decision (when required)** | Approver in the Operator Console. | Write `human_decisions` row + `audit_logs` (`human_decision.signed`). | Identity + rationale on the lifecycle. | The recommendation; an override never rewrites GovernanceTruth. |
+| 6 | **Human decision (when required)** | Approver in the Operator Console. | Write `human_decisions` row + `audit_logs` (`incident.human_decision.signed`). | Identity + rationale on the lifecycle. | The recommendation; an override never rewrites GovernanceTruth. |
 | 7 | **Action attempt** | M5 deterministic simulator inside `backend_ops/`. | Write `action_attempts` row + `audit_logs` (`action.execution.attempted`). | Records the operational fact that an action ran. | The recommendation (intent) or the outcome (result). |
 | 8 | **Observed outcome** | Operator records in the Operator Console. | Write `observed_outcomes` row + `audit_logs` (`outcome.observed.recorded`). | Operational evidence. | Anything in `data/cases/` — outcomes do not become OracleTruth. |
 | 9 | **Incident resolve / close** | Operator triggers the M5.6 lifecycle guard via the Operator Console. | Write status transition on `incidents` + `audit_logs` (`incident.status.transitioned`). | Closes the lifecycle. | Earlier rows; the transition is forward-only. |

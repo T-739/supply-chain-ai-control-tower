@@ -345,7 +345,7 @@ write.
    blank rationales with 409).
 3. Click **Sign decision**. The Operator Console calls
    `POST /ops/incidents/{id}/human-decision`. On success
-   the audit event is `human_decision.signed`.
+   the audit event is `incident.human_decision.signed`.
 4. Switch back to **`ops_manager@example.com`** for the
    subsequent steps.
 
@@ -680,7 +680,7 @@ After steps 1–14 you should be able to point at:
 - a complete audit timeline in the Operator Console with the
   expected `event_name` literals at every step
   (`incident.generated_from_stockout_candidate`,
-  `recommendation.run`, optional `human_decision.signed`,
+  `recommendation.run`, optional `incident.human_decision.signed`,
   `action.execution.attempted`,
   `outcome.observed.recorded`,
   `incident.status.transitioned`,

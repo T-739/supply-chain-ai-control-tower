@@ -437,26 +437,31 @@ Recorded for cleanup in a separate doc-only correction
 slice; deliberately **not** edited by M8.7 per the
 slice rules.
 
-- **Stale `/ops` split in the closeout audit.**
+- **Stale `/ops` split in the closeout audit —
+  corrected by M8.8a.** The summary line in
   [`M0_M7_PRODUCTIZATION_CLOSEOUT_AUDIT.md`](M0_M7_PRODUCTIZATION_CLOSEOUT_AUDIT.md)
-  §5 / §10.10 records `GET 13 / POST 9`. The verified
-  inventory used across M8.1 – M8.7 is **`GET 12 /
-  POST 10`** ([`SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md)
-  §5 already flags this drift inline).
+  §10.10 previously read `GET 13 / POST 9`; M8.8a
+  updated it to the verified
+  **`GET 12 / POST 10`**, matching the inventory used
+  across M8.1 – M8.7 and verified by live route
+  enumeration.
 - **Stale human-decision audit literal in older
-  docs.** The code emits the literal
-  **`incident.human_decision.signed`**. Older docs
-  occasionally use the shorter form
-  `human_decision.signed`:
+  docs — corrected by M8.8a.** The code emits the
+  literal **`incident.human_decision.signed`**. Older
+  docs previously used the short form
+  `human_decision.signed` in:
   - [`M7_8_DEMO_RUNBOOK.md`](M7_8_DEMO_RUNBOOK.md)
     line 348 (§5 step 6) and line 683 (§8 expected-
-    result list).
+    result list);
   - [`M1_5_M1_6_FIELD_MAPPING.md`](M1_5_M1_6_FIELD_MAPPING.md)
-    line 132 (audit-verb example).
-  M8.4 / M8.5 / M8.6 use the code-verified literal;
-  M8.7 mirrors it. The older docs above are candidates
-  for a small "M8.x correction patch" alongside the
-  closeout audit fix, with no code touched.
+    line 132 (audit-verb example);
+  - [`SYSTEM_DESIGN.md`](SYSTEM_DESIGN.md) line 278
+    (data-lifecycle table, found during M8.8a's
+    verification grep).
+  M8.8a replaced each occurrence with the code-
+  verified literal `incident.human_decision.signed`.
+  M8.4 / M8.5 / M8.6 / M8.7 already used the long
+  form; the documentation set is now consistent.
 
 ---
 

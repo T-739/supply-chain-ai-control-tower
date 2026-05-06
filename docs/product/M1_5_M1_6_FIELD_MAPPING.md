@@ -129,7 +129,7 @@ actor_id, event_name, before_json, after_json, created_at
 | `incident_id` | `String(64)` FK → `incidents.id` (`ON DELETE RESTRICT`) | NOT NULL | `incident_id` | Indexed. `RESTRICT` (not `CASCADE`) so an incident cannot be deleted while audit rows exist — audit is the system-of-record for what happened. |
 | `actor_type` | `String(32)`, `CHECK (actor_type IN (...))` | NOT NULL | `actor_type` | Constrained to the three RFC values. |
 | `actor_id` | `String(128)` | NULL | `actor_id` | No FK — actor may be a `users.id` (when `actor_type='USER'`), a system component name, or an external connector ID. Width is wider than `users.id` so connector IDs fit. |
-| `event_name` | `String(128)` | NOT NULL | `event_name` | Audit verb, e.g. `incident.created`, `human_decision.signed`. |
+| `event_name` | `String(128)` | NOT NULL | `event_name` | Audit verb, e.g. `incident.created`, `incident.human_decision.signed`. |
 | `before_json` | `JSONB` | NULL | `before_json` | |
 | `after_json` | `JSONB` | NULL | `after_json` | |
 | `created_at` | `DateTime(tz=True)` | NOT NULL, default `CURRENT_TIMESTAMP` | `created_at` | Indexed for timeline queries. |

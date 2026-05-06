@@ -139,7 +139,7 @@ GET    /ops/networks/{network_id}/suppliers
 GET    /ops/networks/{network_id}/warehouses
 ```
 
-Method inventory under `/ops`: **GET 13, POST 9**. No
+Method inventory under `/ops`: **GET 12, POST 10**. No
 `PUT`, `PATCH`, or `DELETE` is present (asserted at
 enumeration time).
 
